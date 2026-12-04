@@ -91,12 +91,21 @@
 
 ## 🚀 快速安装
 
-### 方式一：通过 npm 直接安装（推荐）
+### 方式一：通过 npm / DSH 插件管理安装（推荐）
 
 npm 包名：**`dsh-ssh-cockpit`**（[npmjs.com/package/dsh-ssh-cockpit](https://www.npmjs.com/package/dsh-ssh-cockpit)）
 
-1. 在 DeepSeek Harness 中打开 **应用 / 插件管理 → 添加插件**，输入包名 **`dsh-ssh-cockpit`** 安装（若提示源地址可指定 `https://registry.npmjs.org`）。
-   > 💡 也可以直接在 DSH 对话框告诉 AI：“帮我从 npm 安装 `dsh-ssh-cockpit` 插件”。
+```bash
+npm install dsh-ssh-cockpit
+```
+
+> 若国内镜像尚未同步最新包，可指定官方源安装：
+> ```bash
+> npm install dsh-ssh-cockpit --registry=https://registry.npmjs.org
+> ```
+
+**在 DeepSeek Harness 中启用：**
+1. 打开 **应用 / 插件管理 → 添加插件**，填入包名 **`dsh-ssh-cockpit`**（或直接对 DSH 里的 AI 说：“帮我从 npm 安装 `dsh-ssh-cockpit` 插件，源用 `https://registry.npmjs.org`”）。
 2. **完全退出并重新打开一次 DeepSeek Harness 桌面端**（确保加载 Host 端模块），即可在右侧边栏看到 **SSH 远程控制台**。
 
 ### 方式二：下载 Release 压缩包安装

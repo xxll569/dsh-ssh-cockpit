@@ -91,12 +91,21 @@
 
 ## 🚀 Installation
 
-### Option 1: Install from npm (Recommended)
+### Option 1: Install via npm / DSH Plugin Manager (Recommended)
 
 Package name: **`dsh-ssh-cockpit`** ([npmjs.com/package/dsh-ssh-cockpit](https://www.npmjs.com/package/dsh-ssh-cockpit))
 
-1. In DeepSeek Harness, open **Plugins → Add Plugin** and enter **`dsh-ssh-cockpit`** (from the official npm registry `https://registry.npmjs.org`).
-   > 💡 Or simply tell the DSH assistant: *"Install the DSH plugin `dsh-ssh-cockpit` from npm."*
+```bash
+npm install dsh-ssh-cockpit
+```
+
+> If your mirror has not synced yet, specify the official npm registry:
+> ```bash
+> npm install dsh-ssh-cockpit --registry=https://registry.npmjs.org
+> ```
+
+**In DeepSeek Harness:**
+1. Open **Plugins → Add Plugin** and enter **`dsh-ssh-cockpit`** (or ask the DSH assistant: *"Install the DSH plugin `dsh-ssh-cockpit` from npm"*).
 2. **Fully quit and relaunch DeepSeek Harness Desktop** so the Host service loads cleanly.
 
 ### Option 2: Download Release Archive
