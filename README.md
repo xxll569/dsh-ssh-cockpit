@@ -28,7 +28,7 @@
   <a href="#-installation">Installation</a> ·
   <a href="#-usage">Usage</a> ·
   <a href="#-security-architecture">Security</a> ·
-  <a href="#-community">LINUX DO</a>
+  <a href="#community">LINUX DO</a>
 </p>
 
 </div>

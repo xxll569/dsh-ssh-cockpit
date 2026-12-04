@@ -28,7 +28,7 @@
   <a href="#-快速安装">快速安装</a> ·
   <a href="#-使用指南">使用指南</a> ·
   <a href="#-安全架构">安全架构</a> ·
-  <a href="#-社区交流">LINUX DO</a>
+  <a href="#社区">LINUX DO</a>
 </p>
 
 </div>
@@ -154,12 +154,6 @@ node build.mjs
 
 ---
 
-## 🌐 社区交流
+## 社区
 
-<div align="center">
-
-[![LINUX DO](https://img.shields.io/badge/LINUX_DO-社区交流-fb923c?style=for-the-badge)](https://linux.do/)
-
-如果这个插件让你的远程开发与运维更顺手，欢迎点个 **Star ⭐** 或到 **[LINUX DO](https://linux.do/)** 社区交流分享！
-
-</div>
+欢迎加入 [LINUX DO](https://linux.do/)，一个「新的理想型社区」。
