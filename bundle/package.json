@@ -1,0 +1,41 @@
+{
+  "name": "@local/dsh-ssh-cockpit",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A transparent right-sidebar SSH cockpit with live AI terminal streaming, synced remote file & diff preview, SFTP upload/download, real-time system monitor, and local-only credential auth.",
+  "homepage": "https://github.com/xxll569/dsh-ssh-cockpit",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xxll569/dsh-ssh-cockpit.git"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-theme"
+      ]
+    }
+  }
+}

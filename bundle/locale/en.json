@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "SSH remote cockpit",
+    "description": "A transparent right-sidebar SSH cockpit for AI-assisted remote operations. Connect via host, username, and password (kept local to the host, never exposed in chat), and auto-open a split view whenever the AI runs SSH tools: a live interactive terminal on top, paired with a remote file explorer (path jump, SFTP upload/download with progress, drag-or-context-menu move/rename/delete, and AI diff preview), real-time system monitor (CPU, memory, network, disks, top processes), persistent 100-command AI history, and switchable themes below."
+  }
+}
