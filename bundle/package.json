@@ -1,13 +1,26 @@
 {
-  "name": "@local/dsh-ssh-cockpit",
+  "name": "dsh-ssh-cockpit",
   "version": "1.0.0",
-  "private": true,
   "type": "module",
-  "description": "A transparent right-sidebar SSH cockpit with live AI terminal streaming, synced remote file & diff preview, SFTP upload/download, real-time system monitor, and local-only credential auth.",
+  "license": "Apache-2.0",
+  "description": "A transparent right-sidebar SSH cockpit for DeepSeek Harness with live AI terminal streaming, synced remote file & diff preview, SFTP upload/download, real-time system monitor, and local-only credential auth.",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "ssh",
+    "sftp",
+    "terminal",
+    "xterm",
+    "remote"
+  ],
   "homepage": "https://github.com/xxll569/dsh-ssh-cockpit",
   "repository": {
     "type": "git",
-    "url": "https://github.com/xxll569/dsh-ssh-cockpit.git"
+    "url": "git+https://github.com/xxll569/dsh-ssh-cockpit.git"
+  },
+  "bugs": {
+    "url": "https://github.com/xxll569/dsh-ssh-cockpit/issues"
   },
   "exports": {
     ".": "./index.js",
@@ -21,7 +34,8 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "dsh": {
     "bundle": {

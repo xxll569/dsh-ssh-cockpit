@@ -11,6 +11,9 @@
 </p>
 
 <p>
+  <a href="https://www.npmjs.com/package/dsh-ssh-cockpit">
+    <img src="https://img.shields.io/npm/v/dsh-ssh-cockpit?style=flat-square&color=cb3837&logo=npm" alt="npm version" />
+  </a>
   <a href="https://github.com/xxll569/dsh-ssh-cockpit/releases/tag/v1.0.0">
     <img src="https://img.shields.io/badge/release-v1.0.0-2563eb?style=flat-square" alt="Release v1.0.0" />
   </a>
@@ -88,14 +91,21 @@
 
 ## 🚀 快速安装
 
-### 方式一：下载 Release 压缩包（推荐）
+### 方式一：通过 npm 直接安装（推荐）
+
+npm 包名：**`dsh-ssh-cockpit`**（[npmjs.com/package/dsh-ssh-cockpit](https://www.npmjs.com/package/dsh-ssh-cockpit)）
+
+1. 在 DeepSeek Harness 中打开 **应用 / 插件管理 → 添加插件**，输入包名 **`dsh-ssh-cockpit`** 安装（若提示源地址可指定 `https://registry.npmjs.org`）。
+   > 💡 也可以直接在 DSH 对话框告诉 AI：“帮我从 npm 安装 `dsh-ssh-cockpit` 插件”。
+2. **完全退出并重新打开一次 DeepSeek Harness 桌面端**（确保加载 Host 端模块），即可在右侧边栏看到 **SSH 远程控制台**。
+
+### 方式二：下载 Release 压缩包安装
 
 1. 前往 **[Releases · v1.0.0](https://github.com/xxll569/dsh-ssh-cockpit/releases/tag/v1.0.0)** 下载 `dsh-ssh-cockpit-v1.0.0-bundle.zip` 并解压到本地任意目录（例如 `D:\plugins\dsh-ssh-cockpit`）。
 2. 在 DeepSeek Harness 中打开 **应用 / 插件管理 → 添加本地插件**，选中该解压目录（目录下应直接包含 `package.json` 和 `cordis.patch.yml`）。
-   > 💡 也可以直接把解压后的目录路径发给 DSH 对话框里的 AI，让它调用 `plugin_manager` 帮你安装。
-3. **完全退出并重新打开一次 DeepSeek Harness 桌面端**（确保加载 Host 端模块），即可在右侧边栏看到 **SSH 远程控制台**。
+3. **完全退出并重新打开一次 DeepSeek Harness 桌面端**。
 
-### 方式二：克隆源码仓库安装
+### 方式三：克隆源码仓库安装
 
 ```bash
 git clone https://github.com/xxll569/dsh-ssh-cockpit.git

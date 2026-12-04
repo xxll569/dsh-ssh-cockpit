@@ -111,7 +111,7 @@ await clientBundle.close()
 const cjsCode = output[0].code
 const wrappedClient = [
   'window.__ModuleLoader__.load({',
-  "  id: '@local/dsh-ssh-cockpit',",
+  "  id: 'dsh-ssh-cockpit',",
   '  factory(require) {',
   '    var module = { exports: {} };',
   '    var exports = module.exports;',

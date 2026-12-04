@@ -1,6 +1,6 @@
 import xtermCss from '@xterm/xterm/css/xterm.css'
 
-export const STYLE_TAG_ID = '@local/dsh-ssh-cockpit/styles'
+export const STYLE_TAG_ID = 'dsh-ssh-cockpit/styles'
 
 const COCKPIT_CSS = `
 .sshc-root {

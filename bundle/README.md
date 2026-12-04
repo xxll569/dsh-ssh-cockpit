@@ -1,6 +1,10 @@
-# SSH 远程控制台（`@local/dsh-ssh-cockpit`）
+# SSH 远程控制台（`dsh-ssh-cockpit`）
 
 在 DeepSeek Harness（DSH）右侧边栏提供「实时终端 + 远程文件管理 + 系统监控 + AI 命令记录」一体化远程驾驶舱。
+
+## 安装方式
+
+在 DeepSeek Harness 插件管理中直接安装 npm 包名 `dsh-ssh-cockpit`（或把 `dsh-ssh-cockpit` 发给 AI 助手让它帮你安装），安装完成后重启一次 DSH 桌面端即可生效。
 
 ## 使用方法
 
@@ -14,4 +18,4 @@
      - **系统监控**：4 秒采集 CPU / 内存与 Swap / 网络上下行折线图、全部分区可用空间以及按内存 / CPU 排序的 Top 进程表。
      - **AI 命令**：按会话本地持久化保留最近 100 条 AI 执行过的远程命令、耗时与退出码。
 
-项目仓库：<https://github.com/xxll569/dsh-ssh-cockpit> · 社区交流：[LINUX DO](https://linux.do/)
+项目仓库：<https://github.com/xxll569/dsh-ssh-cockpit> · npm：<https://www.npmjs.com/package/dsh-ssh-cockpit> · 社区：[LINUX DO](https://linux.do/)

@@ -3,7 +3,7 @@ import { CockpitBody } from './CockpitBody.tsx'
 import { mountCockpitStyles } from './styles.ts'
 import { sshApi, type ConnectionLike } from './transport.ts'
 
-const PLUGIN_ID = '@local/dsh-ssh-cockpit'
+const PLUGIN_ID = 'dsh-ssh-cockpit'
 const TAB_KIND = 'ssh-cockpit'
 
 interface TabTitleProps {
