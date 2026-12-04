@@ -153,12 +153,6 @@ Outputs are bundled into `bundle/index.js` and `bundle/client.js`.
 
 ---
 
-## 🌐 Community
+## Community
 
-<div align="center">
-
-[![LINUX DO](https://img.shields.io/badge/LINUX_DO-Community-fb923c?style=for-the-badge)](https://linux.do/)
-
-If this plugin helps your remote workflow, leave a **Star ⭐** and join the discussion on **[LINUX DO](https://linux.do/)**!
-
-</div>
+Welcome to [LINUX DO](https://linux.do/), a "new ideal community".
