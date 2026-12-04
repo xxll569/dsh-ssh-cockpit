@@ -4,6 +4,7 @@
 
 # DSH SSH Cockpit
 
+**A Transparent Right-Sidebar SSH Cockpit for DeepSeek Harness**  
 **让 AI 的每一次远程 SSH 操作都全程可见 · DeepSeek Harness 右侧边栏远程驾驶舱**
 
 <p>
@@ -19,136 +20,125 @@
 </p>
 
 <p>
-  <a href="#-界面预览">界面预览</a> ·
-  <a href="#-核心特性">核心特性</a> ·
-  <a href="#-快速安装">快速安装</a> ·
-  <a href="#-使用指南">使用指南</a> ·
-  <a href="#-安全隔离架构">安全架构</a> ·
-  <a href="#-社区与致谢">LINUX DO 社区</a>
+  <a href="#-screenshots--界面预览">Screenshots · 预览</a> ·
+  <a href="#-features--核心特性">Features · 特性</a> ·
+  <a href="#-installation--快速安装">Install · 安装</a> ·
+  <a href="#-usage--使用指南">Usage · 使用</a> ·
+  <a href="#-security-architecture--安全架构">Security · 安全</a> ·
+  <a href="#-community--社区交流">LINUX DO</a>
 </p>
 
 </div>
 
 ---
 
-> **English Summary**  
-> A transparent right-sidebar SSH cockpit for **DeepSeek Harness (DSH)**. Connect directly using IP, username, and password (kept strictly local to the host, never exposed in chat). Whenever the AI runs SSH tools, the split cockpit auto-opens with a live interactive `xterm.js` terminal on top and a synced SFTP file manager (progress-tracked upload/download, right-click & drag-to-move, AI diff highlights), real-time system monitor, persistent 100-command AI history, and switchable themes below.
-
----
-
-## 📸 界面预览
+## 📸 Screenshots · 界面预览
 
 <table>
   <tr>
     <td width="50%" align="center">
       <a href="docs/screenshots/01-entry.jpg">
-        <img src="docs/screenshots/01-entry.jpg" width="100%" alt="右侧边栏快捷入口" />
+        <img src="docs/screenshots/01-entry.jpg" width="100%" alt="Right-Sidebar Entry" />
       </a>
       <br />
-      <sub><b>① 右侧边栏快捷入口</b> — 点击「SSH 远程控制台」一键打开</sub>
+      <sub><b>① Right-Sidebar Entry · 右侧边栏入口</b><br />Open directly from the right sidebar · 点击「SSH 远程控制台」一键打开</sub>
     </td>
     <td width="50%" align="center">
       <a href="docs/screenshots/02-files.jpg">
-        <img src="docs/screenshots/02-files.jpg" width="100%" alt="实时终端与文件管理" />
+        <img src="docs/screenshots/02-files.jpg" width="100%" alt="Live Terminal and File Explorer" />
       </a>
       <br />
-      <sub><b>② 实时终端 + SFTP 文件管理</b> — 左树右表联动、地址直达与传输进度</sub>
+      <sub><b>② Live Terminal + SFTP Files · 实时终端与文件管理</b><br />Synced tree & table, path jump, transfer progress · 树表联动、直达与传输进度</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
       <a href="docs/screenshots/03-monitor.jpg">
-        <img src="docs/screenshots/03-monitor.jpg" width="100%" alt="轻量实时系统监控" />
+        <img src="docs/screenshots/03-monitor.jpg" width="100%" alt="System Monitor" />
       </a>
       <br />
-      <sub><b>③ 轻量实时系统监控</b> — 零服务端探针，4 秒刷新负载/流量/分区/进程</sub>
+      <sub><b>③ Lightweight System Monitor · 轻量系统监控</b><br />Agentless 4s telemetry: CPU, RAM, Net, Disks, Procs · 零探针采集各项指标</sub>
     </td>
     <td width="50%" align="center">
       <a href="docs/screenshots/04-ai-collab.jpg">
-        <img src="docs/screenshots/04-ai-collab.jpg" width="100%" alt="AI 协同排查与密码隔离" />
+        <img src="docs/screenshots/04-ai-collab.jpg" width="100%" alt="AI Collaboration and Local Auth Isolation" />
       </a>
       <br />
-      <sub><b>④ AI 协同与安全验证</b> — 100 条命令本地持久化，密码零进入对话上下文</sub>
+      <sub><b>④ AI Collaboration & Auth Isolation · 协同与密码隔离</b><br />100-command local history; passwords never enter chat · 密码零进入对话记录</sub>
     </td>
   </tr>
 </table>
 
 ---
 
-## ✨ 核心特性
+## ✨ Features · 核心特性
 
-| 模块 | 能力说明 |
+| Module · 模块 | Capabilities · 功能说明 |
 | :--- | :--- |
-| **🖥️ 实时交互终端** | 基于 `xterm.js` 的完整 PTY 彩色终端，AI 执行命令时自动输出横幅与流式回显；随时点击即可键盘接管（如临时 `sudo` 输密码），支持清屏、回到底部、切换主机与底部工作区一键收起。 |
-| **📁 SFTP 文件管理** | 左树右表联动浏览，支持地址栏输入路径回车直达；支持多选/拖拽上传与流式下载（带实时百分比进度条、完成后自动收起）；支持**右键菜单**（下载/重命名/移动/删除）与**拖拽文件到目录移动**；AI 读写配置文件自动弹出 **Diff 增删高亮**。 |
-| **📊 轻量系统监控** | 无需在目标服务器部署任何 Agent，每 4 秒采集展示 **CPU 核数与使用率**、**内存与 Swap**、**网络实时上下行速率折线图**、**全部分区 `可用/大小`** 以及按内存 / CPU 排序的 **Top 进程排行**。 |
-| **⚡ AI 命令历史** | 自动记录当前会话 AI 执行过的远程命令、用途说明、耗时与退出码，按会话持久化保存在本地磁盘（最多保留 **100 条**），重启 DSH 不丢失，支持一键清空。 |
-| **🎨 排版与多主题** | 终端与代码预览默认使用 `JetBrains Mono` 15px 清晰排版，支持 **跟随宿主 / 霓虹赛博 / Tokyo Night / 极简浅色** 实时切换。 |
+| **🖥️ Live PTY Terminal**<br />实时交互终端 | Full-color `xterm.js` PTY terminal with live streaming output for every AI command. Click anytime to take over via keyboard (e.g. `sudo` prompts), with clear, scroll-to-bottom, host switching, and collapsible workspace controls.<br />基于 `xterm.js` 的彩色 PTY 终端，AI 执行命令实时流式输出，支持随时点击键盘接管、清屏、回到底部、切换主机及一键收起底栏。 |
+| **📁 SFTP File Manager**<br />SFTP 文件管理 | Synced left folder tree & right detail table with instant path jump; multi-file & drag-and-drop upload plus streaming download with live progress bars (auto-dismiss on finish); right-click menu (download / rename / move / delete), drag-to-move onto folders, and automatic AI diff highlights.<br />左树右表联动浏览与路径直达；支持多选/拖拽上传与流式下载（带实时进度条且完成后自动收起）；支持**右键菜单**、**拖拽移动**以及 AI 改写文件 **Diff 高亮对比**。 |
+| **📊 System Monitor**<br />轻量系统监控 | Zero server-side agent required. Polls every 4s for CPU %, memory & swap, network RX/TX sparklines, all mounted partitions (`Avail/Size`), and top processes sorted by memory or CPU.<br />无需部署服务端探针，每 4 秒采样展示 CPU、内存与 Swap、网络上下行折线图、全部分区 `可用/大小` 及按内存 / CPU 排序的 Top 进程。 |
+| **⚡ AI Command History**<br />AI 命令历史 | Persists up to **100 recent AI commands** per session on disk (with descriptions, durations, and exit codes) across DSH restarts, with one-click clear.<br />按会话本地持久化保留最近 **100 条** AI 远程命令、说明、耗时与退出码，重启 DSH 不丢失，支持一键清空。 |
+| **🎨 Typography & Themes**<br />排版与多主题 | Crisp `JetBrains Mono` 15px font for terminal & code preview, with 4 switchable themes: **Follow Host / Neon Cyber / Tokyo Night / Minimal Light**.<br />终端与代码默认采用 `JetBrains Mono` 15px，支持 **跟随宿主 / 霓虹赛博 / Tokyo Night / 极简浅色** 一键切换。 |
 
 ---
 
-## 🚀 快速安装
+## 🚀 Installation · 快速安装
 
-### 方式一：下载 Release 压缩包（最省心）
+### Option 1: Download Release Archive · 下载 Release 压缩包（推荐）
 
-1. 前往 **[Releases · v1.0.0](https://github.com/xxll569/dsh-ssh-cockpit/releases/tag/v1.0.0)** 下载 `dsh-ssh-cockpit-v1.0.0-bundle.zip` 并解压到本地任意目录（例如 `D:\plugins\dsh-ssh-cockpit`）。
-2. 在 DeepSeek Harness 中打开 **应用 / 插件管理 → 添加本地插件**，选中该目录（目录下应直接包含 `package.json` 和 `cordis.patch.yml`）。
-   > 💡 也可以直接把解压后的目录路径发给 DSH 对话框里的 AI，让它调用 `plugin_manager` 帮你安装。
-3. **完全退出并重新打开一次 DeepSeek Harness 桌面端**（确保加载 Host 端模块），即可在右侧边栏看到 **SSH 远程控制台**。
+1. Download `dsh-ssh-cockpit-v1.0.0-bundle.zip` from **[Releases · v1.0.0](https://github.com/xxll569/dsh-ssh-cockpit/releases/tag/v1.0.0)** and extract it to a local folder (e.g. `D:\plugins\dsh-ssh-cockpit`).  
+   前往 Releases 下载 `dsh-ssh-cockpit-v1.0.0-bundle.zip` 并解压到本地任意目录。
+2. Open **Plugins → Add Local Plugin** in DeepSeek Harness and select the extracted folder (containing `package.json` and `cordis.patch.yml`).  
+   在 DeepSeek Harness 中打开 **应用 / 插件管理 → 添加本地插件**，选中该解压目录（或将路径发给 DSH 对话框里的 AI 自动安装）。
+3. **Fully quit and relaunch DeepSeek Harness Desktop** so the Host service loads cleanly.  
+   **彻底退出并重启一次 DSH 桌面端**，即可在右侧边栏看到 **SSH 远程控制台**。
 
-### 方式二：克隆源码仓库安装
+### Option 2: Clone Repository · 克隆源码仓库
 
 ```bash
 git clone https://github.com/xxll569/dsh-ssh-cockpit.git
 ```
 
-在 DSH **插件管理 → 添加本地插件** 中选择克隆目录下的 **`bundle/`** 子目录，重启 DSH 即可生效。
-> `bundle/` 目录已内置编译好的 `index.js` 和 `client.js`，开箱即用，无需额外安装 Node 依赖。
+Select the **`bundle/`** directory in DSH **Plugins → Add Local Plugin**, then restart DSH. (`bundle/` already contains the prebuilt `index.js` and `client.js`.)  
+在插件管理中选择克隆目录里的 **`bundle/`** 子目录并重启 DSH 即可开箱即用。
 
 ---
 
-## 📖 使用指南
+## 📖 Usage · 使用指南
 
-### 1. 连接服务器
-- 点击右侧面板的 **SSH 远程控制台**，输入 **主机/IP**、**端口**（默认 `22`）、**用户名** 与 **密码**（密码留空时会自动尝试本机 `~/.ssh/id_ed25519` 或 `id_rsa`）。
-- 连接过的主机会保存在本地快捷记录中（**仅保存主机与用户名，不保存密码**），下次可一键回填。
+1. **Connect · 连接主机**：Open **SSH 远程控制台** in the right sidebar and enter Host/IP, Port (`22`), Username, and Password (leave password blank to try `~/.ssh/id_ed25519` or `id_rsa`). Recent hosts save address & username only — **never passwords**.
+2. **Collaborate with AI · 与 AI 协同**：Ask the AI to inspect or configure your remote server; it runs commands and edits files through the shared session while everything streams live on the right.
 
-### 2. 文件常用操作速查
-
-| 操作 | 交互方式 |
+| Action · 操作 | How · 交互方式 |
 | :--- | :--- |
-| **跳转目录 / 打开文件** | 顶部地址栏输入远程路径按 `Enter`，或点击 `↑` 返回上一级 |
-| **上传文件** | 点击工具栏 `↑ 上传` 多选，或直接把本地文件拖进右侧文件列表（单次上限 200 MB） |
-| **下载文件** | 右键文件行 → `下载到本地`，或预览代码时点击右上角 `↓ 下载` |
-| **重命名 / 删除** | 在左侧目录树或右侧文件行上 **点击鼠标右键** 选择操作（删除带二次确认） |
-| **移动文件/目录** | **方式 A**：直接把右侧行拖入左侧目录树或同级子文件夹<br>**方式 B**：右键 → `移动到...`，再点击左侧树或快捷目录芯片 |
+| **Jump / Open · 路径跳转** | Type path in address bar & press `Enter`, or click `↑` · 地址栏输入路径回车，或点 `↑` 返回上级 |
+| **Upload · 上传文件** | Click `↑ 上传` or drag local files onto the right file list (up to 200 MB) · 点击 `↑ 上传` 或拖入文件 |
+| **Download · 下载文件** | Right-click file → `下载到本地`, or click `↓ 下载` in preview · 右键文件下载或在预览页右上角下载 |
+| **Rename / Delete · 改名与删除** | Right-click any item in tree or table · 在目录树或文件行上**右键**选择（删除带二次确认） |
+| **Move · 移动文件或目录** | Drag row onto left tree / subfolder, or right-click → `移动到...` · 拖拽到文件夹或右键选择目标目录 |
 
 ---
 
-## 🔒 安全隔离架构
+## 🔒 Security Architecture · 安全架构
 
-插件在设计上把**登录凭据**与**AI 对话上下文**彻底物理隔离：
+Credentials are strictly isolated from AI context by design / 插件将**登录凭据**与**AI 对话上下文**物理隔离：
 
 ```mermaid
 flowchart LR
-    U["用户在右侧表单输入密码"] -->|"仅走受信任宿主 RPC"| H["DSH 本地宿主进程 (ssh2)"]
-    H <-->|"直连加密通道 / PTY & SFTP"| S["远程 Linux 服务器"]
-    AI["左侧 AI 对话模型"] <-->|"仅调用 ssh_exec / ssh_read_file 等工具"| H
-    U -. "密码永不进入提示词、日志与对话历史" .-x AI
+    U["User enters password in right sidebar · 右侧表单输入密码"] -->|"Trusted Host RPC only · 仅走宿主接口"| H["DSH Host Process (ssh2) · 本地宿主进程"]
+    H <-->|"Encrypted PTY & SFTP · 加密直连通道"| S["Remote Server · 远程服务器"]
+    AI["AI Assistant · 左侧 AI 模型"] <-->|"ssh_exec / ssh_read_file etc. · 仅调用工具"| H
+    U -. "Passwords never enter prompts, logs, or chat · 密码永不入聊" .-x AI
 ```
 
 ---
 
 <details>
-<summary><b>🛠️ 开发者说明：AI 宿主工具清单与源码构建</b></summary>
+<summary><b>🛠️ Developer Reference · 宿主工具清单与源码构建</b></summary>
 
-### 注册的 AI 工具
-- `ssh_status`：查看当前会话 SSH 连接状态、系统信息与工作目录
-- `ssh_connect`：当用户提供 IP/用户名时预填右侧表单并拉起面板（绝不接收密码参数）
-- `ssh_exec`：在共享 PTY 终端中执行命令，同步更新 `cwd` 与 AI 命令历史
-- `ssh_list_dir` / `ssh_read_file` / `ssh_write_file`：通过 SFTP 读写远程目录与文件，并联动右侧预览与 Diff 对比
-
-### 本地构建
+- **Registered AI Tools**：`ssh_status` · `ssh_connect` · `ssh_exec` · `ssh_list_dir` · `ssh_read_file` · `ssh_write_file`
+- **Build from source**：
 
 ```bash
 cd builder
@@ -157,19 +147,19 @@ npx tsc --noEmit
 node build.mjs
 ```
 
-构建脚本会内联打包 `ssh2`、`ws`、`xterm.js` 及样式，输出到 `bundle/index.js` 和 `bundle/client.js`。
+Outputs are bundled into `bundle/index.js` and `bundle/client.js`.
 
 </details>
 
 ---
 
-## 🌐 社区与致谢
+## 🌐 Community · 社区交流
 
 <div align="center">
 
 [![LINUX DO](https://img.shields.io/badge/LINUX_DO-社区交流-fb923c?style=for-the-badge)](https://linux.do/)
-[![GitHub Issues](https://img.shields.io/badge/GitHub-反馈建议-2563eb?style=for-the-badge&logo=github)](https://github.com/xxll569/dsh-ssh-cockpit/issues)
 
-如果这个插件让你的远程开发与运维顺手了不少，欢迎点个 **Star ⭐** 或到 **[LINUX DO](https://linux.do/)** 社区交流分享！
+If this plugin helps your remote workflow, feel free to leave a **Star ⭐** and share feedback on **[LINUX DO](https://linux.do/)**!  
+如果这个插件让你的远程开发与运维更顺手，欢迎点个 **Star ⭐** 或到 **[LINUX DO](https://linux.do/)** 社区交流分享！
 
 </div>
