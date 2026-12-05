@@ -14,8 +14,8 @@
   <a href="https://www.npmjs.com/package/dsh-ssh-cockpit">
     <img src="https://img.shields.io/npm/v/dsh-ssh-cockpit?style=flat-square&color=cb3837&logo=npm" alt="npm version" />
   </a>
-  <a href="https://github.com/xxll569/dsh-ssh-cockpit/releases/tag/v1.0.0">
-    <img src="https://img.shields.io/badge/release-v1.0.0-2563eb?style=flat-square" alt="Release v1.0.0" />
+  <a href="https://github.com/xxll569/dsh-ssh-cockpit/releases/tag/v1.0.1">
+    <img src="https://img.shields.io/badge/release-v1.0.1-10b981?style=flat-square" alt="Release v1.0.0" />
   </a>
   <img src="https://img.shields.io/badge/DeepSeek_Harness-Plugin-0f172a?style=flat-square" alt="DeepSeek Harness Plugin" />
   <img src="https://img.shields.io/badge/transport-PTY_%2B_SFTP-10b981?style=flat-square" alt="PTY + SFTP" />
@@ -110,7 +110,7 @@ npm install dsh-ssh-cockpit
 
 ### Option 2: Download Release Archive
 
-1. Download `dsh-ssh-cockpit-v1.0.0-bundle.zip` from **[Releases · v1.0.0](https://github.com/xxll569/dsh-ssh-cockpit/releases/tag/v1.0.0)** and extract it to a local folder (e.g. `D:\plugins\dsh-ssh-cockpit`).
+1. Download `dsh-ssh-cockpit-v1.0.1-bundle.zip` from **[Releases · v1.0.0](https://github.com/xxll569/dsh-ssh-cockpit/releases/tag/v1.0.1)** and extract it to a local folder (e.g. `D:\plugins\dsh-ssh-cockpit`).
 2. In DeepSeek Harness, open **Plugins → Add Local Plugin** and select the extracted folder (containing `package.json` and `cordis.patch.yml`).
 3. **Fully quit and relaunch DeepSeek Harness Desktop**.
 
