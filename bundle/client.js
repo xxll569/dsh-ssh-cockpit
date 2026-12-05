@@ -1664,6 +1664,27 @@ function TerminalPane(props) {
     const termRef = React.useRef(null);
     const fitRef = React.useRef(null);
     const [elapsedMs, setElapsedMs] = React.useState(0);
+    // Whether the viewport should follow new output. Users scrolling up set it false
+    // so incoming AI output never yanks the view; scrolling back to the bottom, writing
+    // a fresh buffer, or pressing 到底部 re-arms it.
+    const stickRef = React.useRef(true);
+    const rafRef = React.useRef(null);
+    const followBottom = React.useCallback((force = false) => {
+        if (!force && !stickRef.current)
+            return;
+        if (rafRef.current !== null)
+            return;
+        rafRef.current = requestAnimationFrame(() => {
+            rafRef.current = null;
+            const term = termRef.current;
+            if (!term)
+                return;
+            const buffer = term.buffer.active;
+            if (force || stickRef.current || buffer.viewportY >= buffer.baseY) {
+                term.scrollToBottom();
+            }
+        });
+    }, []);
     const onUserInputRef = React.useRef(onUserInput);
     onUserInputRef.current = onUserInput;
     const onResizeRef = React.useRef(onResize);
@@ -1690,8 +1711,12 @@ function TerminalPane(props) {
             fontSize: 15,
             lineHeight: 1.32,
             fontFamily: '"JetBrains Mono", "JetBrainsMono Nerd Font", "Cascadia Mono", Consolas, Menlo, Monaco, "Courier New", monospace',
-            scrollback: 5000,
+            scrollback: 10000,
             convertEol: false,
+            scrollOnUserInput: true,
+            smoothScrollDuration: 0,
+            fastScrollSensitivity: 5,
+            scrollSensitivity: 1.2,
             theme: COCKPIT_THEMES[themeId].xterm,
         });
         const fit = new addonFitExports.FitAddon();
@@ -1719,6 +1744,7 @@ function TerminalPane(props) {
                     term.refresh(0, Math.max(0, term.rows - 1));
                 }
                 catch { /* ignore */ }
+                followBottom();
             });
         }
         termRef.current = term;
@@ -1726,6 +1752,13 @@ function TerminalPane(props) {
         const dataSub = term.onData((data) => {
             onUserInputRef.current(data);
         });
+        // Track whether the viewport sits at the bottom; programmatic scrollToBottom()
+        // also lands there and re-arms following.
+        const scrollSub = term.onScroll(() => {
+            const buffer = term.buffer.active;
+            stickRef.current = buffer.viewportY >= buffer.baseY;
+        });
+        stickRef.current = true;
         const resizeObserver = new ResizeObserver(() => {
             try {
                 fit.fit();
@@ -1741,17 +1774,28 @@ function TerminalPane(props) {
         onMountHandle({
             resetAndWrite(text) {
                 term.reset();
-                if (text)
-                    term.write(text);
+                stickRef.current = true;
+                if (text) {
+                    term.write(text, () => {
+                        stickRef.current = true;
+                        term.scrollToBottom();
+                    });
+                }
+                followBottom(true);
             },
             write(chunk) {
-                if (chunk)
-                    term.write(chunk);
+                if (!chunk)
+                    return;
+                term.write(chunk, () => followBottom());
+                // Fallback for browsers that never invoke the write callback.
+                followBottom();
             },
             clear() {
                 term.clear();
+                stickRef.current = true;
             },
             scrollToBottom() {
+                stickRef.current = true;
                 term.scrollToBottom();
             },
             focus() {
@@ -1760,14 +1804,19 @@ function TerminalPane(props) {
         });
         return () => {
             cancelledFonts = true;
+            if (rafRef.current !== null) {
+                cancelAnimationFrame(rafRef.current);
+                rafRef.current = null;
+            }
             onMountHandle(null);
             resizeObserver.disconnect();
             dataSub.dispose();
+            scrollSub.dispose();
             term.dispose();
             termRef.current = null;
             fitRef.current = null;
         };
-    }, [onMountHandle]);
+    }, [onMountHandle, followBottom]);
     React.useEffect(() => {
         if (termRef.current) {
             termRef.current.options.theme = COCKPIT_THEMES[themeId].xterm;
@@ -1784,8 +1833,14 @@ function TerminalPane(props) {
                         (elapsedMs / 1000).toFixed(1),
                         "s"))) : (React.createElement("span", { style: { color: 'var(--sshc-term-bar-fg, #6e7681)', fontSize: 11 } }, connected ? '可随时点击终端接管输入' : '未连接'))),
             React.createElement("div", { style: { display: 'flex', alignItems: 'center', gap: 4 } },
-                React.createElement("button", { type: "button", className: "sshc-btn", style: { height: 20, fontSize: 10, padding: '0 6px' }, onClick: () => termRef.current?.clear(), title: "\u6E05\u5C4F" }, "\u6E05\u5C4F"),
-                React.createElement("button", { type: "button", className: "sshc-btn", style: { height: 20, fontSize: 10, padding: '0 6px' }, onClick: () => termRef.current?.scrollToBottom(), title: "\u56DE\u5230\u5E95\u90E8" }, "\u5230\u5E95\u90E8"))),
+                React.createElement("button", { type: "button", className: "sshc-btn", style: { height: 20, fontSize: 10, padding: '0 6px' }, onClick: () => {
+                        termRef.current?.clear();
+                        stickRef.current = true;
+                    }, title: "\u6E05\u5C4F" }, "\u6E05\u5C4F"),
+                React.createElement("button", { type: "button", className: "sshc-btn", style: { height: 20, fontSize: 10, padding: '0 6px' }, onClick: () => {
+                        stickRef.current = true;
+                        termRef.current?.scrollToBottom();
+                    }, title: "\u56DE\u5230\u5E95\u90E8\u5E76\u6062\u590D\u81EA\u52A8\u8DDF\u968F" }, "\u5230\u5E95\u90E8"))),
         React.createElement("div", { className: "sshc-xterm-host", ref: hostRef, onClick: () => termRef.current?.focus() })));
 }
 
@@ -1880,6 +1935,7 @@ function CockpitBody(props) {
     const streamRef = React.useRef(null);
     const lastSampleAtRef = React.useRef(0);
     const prevStatusRef = React.useRef('disconnected');
+    const lastReplaySeqRef = React.useRef(undefined);
     const recordSample = React.useCallback((snap) => {
         const m = snap.metrics;
         if (!m || m.sampledAt === lastSampleAtRef.current)
@@ -1929,17 +1985,29 @@ function CockpitBody(props) {
             pendingBufferRef.current = undefined;
         }
     }, []);
+    const replayTerminalBuffer = React.useCallback((terminalBuffer, terminalSeq) => {
+        // getState and the first WS frame both carry the same full buffer. Replaying it
+        // twice resets the terminal (and its scroll position) for no reason, so skip a
+        // replay whose sequence we already applied. Any new output advances the seq.
+        if (lastReplaySeqRef.current !== undefined && lastReplaySeqRef.current === terminalSeq) {
+            return;
+        }
+        lastReplaySeqRef.current = terminalSeq;
+        if (termHandleRef.current) {
+            termHandleRef.current.resetAndWrite(terminalBuffer);
+        }
+        else {
+            pendingBufferRef.current = terminalBuffer;
+        }
+    }, []);
     React.useEffect(() => {
+        lastReplaySeqRef.current = undefined;
+        pendingBufferRef.current = undefined;
         const client = new SessionStreamClient(sessionId, connection, {
             onSnapshot(snap, terminalBuffer) {
                 applyIncomingSnapshot(snap);
                 if (terminalBuffer !== undefined) {
-                    if (termHandleRef.current) {
-                        termHandleRef.current.resetAndWrite(terminalBuffer);
-                    }
-                    else {
-                        pendingBufferRef.current = terminalBuffer;
-                    }
+                    replayTerminalBuffer(terminalBuffer, snap.terminalSeq);
                 }
             },
             onTerminalData(_seq, data) {
@@ -1955,7 +2023,7 @@ function CockpitBody(props) {
             client.stop();
             streamRef.current = null;
         };
-    }, [sessionId, connection, applyIncomingSnapshot]);
+    }, [sessionId, connection, applyIncomingSnapshot, replayTerminalBuffer]);
     // Switch to Files tab automatically when AI opens/updates a file preview
     const prevPreviewAtRef = React.useRef(0);
     React.useEffect(() => {

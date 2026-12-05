@@ -121,6 +121,7 @@ export function CockpitBody(props: CockpitBodyProps): React.ReactElement {
   const streamRef = useRef<SessionStreamClient | null>(null)
   const lastSampleAtRef = useRef<number>(0)
   const prevStatusRef = useRef<SshConnectionStatus>('disconnected')
+  const lastReplaySeqRef = useRef<number | undefined>(undefined)
 
   const recordSample = useCallback((snap: SshSessionSnapshot) => {
     const m = snap.metrics
@@ -174,16 +175,29 @@ export function CockpitBody(props: CockpitBodyProps): React.ReactElement {
     }
   }, [])
 
+  const replayTerminalBuffer = useCallback((terminalBuffer: string, terminalSeq: number) => {
+    // getState and the first WS frame both carry the same full buffer. Replaying it
+    // twice resets the terminal (and its scroll position) for no reason, so skip a
+    // replay whose sequence we already applied. Any new output advances the seq.
+    if (lastReplaySeqRef.current !== undefined && lastReplaySeqRef.current === terminalSeq) {
+      return
+    }
+    lastReplaySeqRef.current = terminalSeq
+    if (termHandleRef.current) {
+      termHandleRef.current.resetAndWrite(terminalBuffer)
+    } else {
+      pendingBufferRef.current = terminalBuffer
+    }
+  }, [])
+
   useEffect(() => {
+    lastReplaySeqRef.current = undefined
+    pendingBufferRef.current = undefined
     const client = new SessionStreamClient(sessionId, connection, {
       onSnapshot(snap, terminalBuffer) {
         applyIncomingSnapshot(snap)
         if (terminalBuffer !== undefined) {
-          if (termHandleRef.current) {
-            termHandleRef.current.resetAndWrite(terminalBuffer)
-          } else {
-            pendingBufferRef.current = terminalBuffer
-          }
+          replayTerminalBuffer(terminalBuffer, snap.terminalSeq)
         }
       },
       onTerminalData(_seq, data) {
@@ -199,7 +213,7 @@ export function CockpitBody(props: CockpitBodyProps): React.ReactElement {
       client.stop()
       streamRef.current = null
     }
-  }, [sessionId, connection, applyIncomingSnapshot])
+  }, [sessionId, connection, applyIncomingSnapshot, replayTerminalBuffer])
 
   // Switch to Files tab automatically when AI opens/updates a file preview
   const prevPreviewAtRef = useRef<number>(0)

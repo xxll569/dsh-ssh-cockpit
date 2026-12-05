@@ -1,6 +1,6 @@
 {
   "name": "dsh-ssh-cockpit",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "license": "Apache-2.0",
   "description": "A transparent right-sidebar SSH cockpit for DeepSeek Harness with live AI terminal streaming, synced remote file & diff preview, SFTP upload/download, real-time system monitor, and local-only credential auth.",

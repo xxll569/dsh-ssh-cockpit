@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import type { SshAiCommandRecord } from '../shared/types.ts'
@@ -29,6 +29,25 @@ export function TerminalPane(props: TerminalPaneProps): React.ReactElement {
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
   const [elapsedMs, setElapsedMs] = useState(0)
+  // Whether the viewport should follow new output. Users scrolling up set it false
+  // so incoming AI output never yanks the view; scrolling back to the bottom, writing
+  // a fresh buffer, or pressing 到底部 re-arms it.
+  const stickRef = useRef(true)
+  const rafRef = useRef<number | null>(null)
+
+  const followBottom = useCallback((force = false) => {
+    if (!force && !stickRef.current) return
+    if (rafRef.current !== null) return
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null
+      const term = termRef.current
+      if (!term) return
+      const buffer = term.buffer.active
+      if (force || stickRef.current || buffer.viewportY >= buffer.baseY) {
+        term.scrollToBottom()
+      }
+    })
+  }, [])
 
   const onUserInputRef = useRef(onUserInput)
   onUserInputRef.current = onUserInput
@@ -58,8 +77,12 @@ export function TerminalPane(props: TerminalPaneProps): React.ReactElement {
       fontSize: 15,
       lineHeight: 1.32,
       fontFamily: '"JetBrains Mono", "JetBrainsMono Nerd Font", "Cascadia Mono", Consolas, Menlo, Monaco, "Courier New", monospace',
-      scrollback: 5000,
+      scrollback: 10000,
       convertEol: false,
+      scrollOnUserInput: true,
+      smoothScrollDuration: 0,
+      fastScrollSensitivity: 5,
+      scrollSensitivity: 1.2,
       theme: COCKPIT_THEMES[themeId].xterm,
     })
     const fit = new FitAddon()
@@ -82,6 +105,7 @@ export function TerminalPane(props: TerminalPaneProps): React.ReactElement {
         if (cancelledFonts) return
         refitAndSync()
         try { term.refresh(0, Math.max(0, term.rows - 1)) } catch { /* ignore */ }
+        followBottom()
       })
     }
 
@@ -91,6 +115,14 @@ export function TerminalPane(props: TerminalPaneProps): React.ReactElement {
     const dataSub = term.onData((data) => {
       onUserInputRef.current(data)
     })
+
+    // Track whether the viewport sits at the bottom; programmatic scrollToBottom()
+    // also lands there and re-arms following.
+    const scrollSub = term.onScroll(() => {
+      const buffer = term.buffer.active
+      stickRef.current = buffer.viewportY >= buffer.baseY
+    })
+    stickRef.current = true
 
     const resizeObserver = new ResizeObserver(() => {
       try {
@@ -107,15 +139,27 @@ export function TerminalPane(props: TerminalPaneProps): React.ReactElement {
     onMountHandle({
       resetAndWrite(text: string) {
         term.reset()
-        if (text) term.write(text)
+        stickRef.current = true
+        if (text) {
+          term.write(text, () => {
+            stickRef.current = true
+            term.scrollToBottom()
+          })
+        }
+        followBottom(true)
       },
       write(chunk: string) {
-        if (chunk) term.write(chunk)
+        if (!chunk) return
+        term.write(chunk, () => followBottom())
+        // Fallback for browsers that never invoke the write callback.
+        followBottom()
       },
       clear() {
         term.clear()
+        stickRef.current = true
       },
       scrollToBottom() {
+        stickRef.current = true
         term.scrollToBottom()
       },
       focus() {
@@ -125,14 +169,19 @@ export function TerminalPane(props: TerminalPaneProps): React.ReactElement {
 
     return () => {
       cancelledFonts = true
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current)
+        rafRef.current = null
+      }
       onMountHandle(null)
       resizeObserver.disconnect()
       dataSub.dispose()
+      scrollSub.dispose()
       term.dispose()
       termRef.current = null
       fitRef.current = null
     }
-  }, [onMountHandle])
+  }, [onMountHandle, followBottom])
 
   useEffect(() => {
     if (termRef.current) {
@@ -165,7 +214,10 @@ export function TerminalPane(props: TerminalPaneProps): React.ReactElement {
             type="button"
             className="sshc-btn"
             style={{ height: 20, fontSize: 10, padding: '0 6px' }}
-            onClick={() => termRef.current?.clear()}
+            onClick={() => {
+              termRef.current?.clear()
+              stickRef.current = true
+            }}
             title="清屏"
           >
             清屏
@@ -174,8 +226,11 @@ export function TerminalPane(props: TerminalPaneProps): React.ReactElement {
             type="button"
             className="sshc-btn"
             style={{ height: 20, fontSize: 10, padding: '0 6px' }}
-            onClick={() => termRef.current?.scrollToBottom()}
-            title="回到底部"
+            onClick={() => {
+              stickRef.current = true
+              termRef.current?.scrollToBottom()
+            }}
+            title="回到底部并恢复自动跟随"
           >
             到底部
           </button>
