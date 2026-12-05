@@ -1664,27 +1664,39 @@ function TerminalPane(props) {
     const termRef = React.useRef(null);
     const fitRef = React.useRef(null);
     const [elapsedMs, setElapsedMs] = React.useState(0);
-    // Whether the viewport should follow new output. Users scrolling up set it false
-    // so incoming AI output never yanks the view; scrolling back to the bottom, writing
-    // a fresh buffer, or pressing 到底部 re-arms it.
-    const stickRef = React.useRef(true);
-    const rafRef = React.useRef(null);
-    const followBottom = React.useCallback((force = false) => {
-        if (!force && !stickRef.current)
+    // Auto-follow (stick to bottom). Only genuine user scroll gestures turn it off;
+    // resizing, refitting, writing a fresh buffer, or pressing 到底部 turn it back on.
+    const autoFollowRef = React.useRef(true);
+    const [autoFollow, setAutoFollowState] = React.useState(true);
+    const programmaticScrollRef = React.useRef(false);
+    const programmaticTimerRef = React.useRef(null);
+    const setAutoFollow = React.useCallback((next) => {
+        if (autoFollowRef.current === next)
             return;
-        if (rafRef.current !== null)
-            return;
-        rafRef.current = requestAnimationFrame(() => {
-            rafRef.current = null;
-            const term = termRef.current;
-            if (!term)
-                return;
-            const buffer = term.buffer.active;
-            if (force || stickRef.current || buffer.viewportY >= buffer.baseY) {
-                term.scrollToBottom();
-            }
-        });
+        autoFollowRef.current = next;
+        setAutoFollowState(next);
     }, []);
+    const markProgrammaticScroll = React.useCallback(() => {
+        programmaticScrollRef.current = true;
+        if (programmaticTimerRef.current !== null)
+            window.clearTimeout(programmaticTimerRef.current);
+        programmaticTimerRef.current = window.setTimeout(() => {
+            programmaticScrollRef.current = false;
+            programmaticTimerRef.current = null;
+        }, 120);
+    }, []);
+    const isAtBottom = React.useCallback((term) => {
+        const buffer = term.buffer.active;
+        // baseY is the last scrollable line; viewportY at baseY means fully scrolled down.
+        return buffer.viewportY >= buffer.baseY;
+    }, []);
+    const scrollToBottomNow = React.useCallback((term) => {
+        const target = term ?? termRef.current;
+        if (!target)
+            return;
+        markProgrammaticScroll();
+        target.scrollToBottom();
+    }, [markProgrammaticScroll]);
     const onUserInputRef = React.useRef(onUserInput);
     onUserInputRef.current = onUserInput;
     const onResizeRef = React.useRef(onResize);
@@ -1728,6 +1740,10 @@ function TerminalPane(props) {
                 if (term.cols > 0 && term.rows > 0) {
                     onResizeRef.current(term.cols, term.rows);
                 }
+                // Refitting changes viewport height and can silently push the view off the
+                // bottom; restore following whenever the user has not scrolled away.
+                if (autoFollowRef.current)
+                    scrollToBottomNow(term);
             }
             catch {
                 // ignore resize error when hidden
@@ -1744,7 +1760,8 @@ function TerminalPane(props) {
                     term.refresh(0, Math.max(0, term.rows - 1));
                 }
                 catch { /* ignore */ }
-                followBottom();
+                if (autoFollowRef.current)
+                    scrollToBottomNow(term);
             });
         }
         termRef.current = term;
@@ -1752,51 +1769,81 @@ function TerminalPane(props) {
         const dataSub = term.onData((data) => {
             onUserInputRef.current(data);
         });
-        // Track whether the viewport sits at the bottom; programmatic scrollToBottom()
-        // also lands there and re-arms following.
-        const scrollSub = term.onScroll(() => {
-            const buffer = term.buffer.active;
-            stickRef.current = buffer.viewportY >= buffer.baseY;
-        });
-        stickRef.current = true;
+        // --- Detect deliberate user scrolling (wheel / keys / scrollbar drag) ---
+        const recheckAfterUserGesture = () => {
+            window.requestAnimationFrame(() => {
+                if (programmaticScrollRef.current)
+                    return;
+                setAutoFollow(isAtBottom(term));
+            });
+        };
+        const onWheel = (event) => {
+            // Only a wheel-up gesture away from the bottom stops following.
+            if (event.deltaY < 0) {
+                window.requestAnimationFrame(() => {
+                    if (programmaticScrollRef.current)
+                        return;
+                    setAutoFollow(isAtBottom(term));
+                });
+            }
+            else {
+                recheckAfterUserGesture();
+            }
+        };
+        const onKeyDown = (event) => {
+            if (event.key === 'PageUp' || (event.key === 'Home' && event.ctrlKey)) {
+                setAutoFollow(false);
+                return;
+            }
+            if (event.key === 'PageDown' || event.key === 'End' || (event.key === 'Home' && !event.ctrlKey)) {
+                window.requestAnimationFrame(() => {
+                    if (programmaticScrollRef.current)
+                        return;
+                    setAutoFollow(isAtBottom(term));
+                });
+            }
+        };
+        const onNativeScroll = () => {
+            // Scrollbar drags land here; programmatic scrolls are ignored via the flag.
+            if (programmaticScrollRef.current)
+                return;
+            window.requestAnimationFrame(() => {
+                if (programmaticScrollRef.current)
+                    return;
+                setAutoFollow(isAtBottom(term));
+            });
+        };
+        el.addEventListener('wheel', onWheel, { passive: true });
+        el.addEventListener('keydown', onKeyDown, true);
+        el.addEventListener('scroll', onNativeScroll, true);
         const resizeObserver = new ResizeObserver(() => {
-            try {
-                fit.fit();
-                if (term.cols > 0 && term.rows > 0) {
-                    onResizeRef.current(term.cols, term.rows);
-                }
-            }
-            catch {
-                // ignore resize error when hidden
-            }
+            refitAndSync();
         });
         resizeObserver.observe(el);
         onMountHandle({
             resetAndWrite(text) {
                 term.reset();
-                stickRef.current = true;
-                if (text) {
-                    term.write(text, () => {
-                        stickRef.current = true;
-                        term.scrollToBottom();
-                    });
-                }
-                followBottom(true);
+                setAutoFollow(true);
+                if (text)
+                    term.write(text, () => scrollToBottomNow(term));
+                scrollToBottomNow(term);
             },
             write(chunk) {
                 if (!chunk)
                     return;
-                term.write(chunk, () => followBottom());
-                // Fallback for browsers that never invoke the write callback.
-                followBottom();
+                // Scroll after the chunk has actually been parsed into the buffer.
+                term.write(chunk, () => {
+                    if (autoFollowRef.current)
+                        scrollToBottomNow(term);
+                });
             },
             clear() {
                 term.clear();
-                stickRef.current = true;
+                setAutoFollow(true);
             },
             scrollToBottom() {
-                stickRef.current = true;
-                term.scrollToBottom();
+                setAutoFollow(true);
+                scrollToBottomNow(term);
             },
             focus() {
                 term.focus();
@@ -1804,24 +1851,34 @@ function TerminalPane(props) {
         });
         return () => {
             cancelledFonts = true;
-            if (rafRef.current !== null) {
-                cancelAnimationFrame(rafRef.current);
-                rafRef.current = null;
+            if (programmaticTimerRef.current !== null) {
+                window.clearTimeout(programmaticTimerRef.current);
+                programmaticTimerRef.current = null;
             }
             onMountHandle(null);
+            el.removeEventListener('wheel', onWheel);
+            el.removeEventListener('keydown', onKeyDown, true);
+            el.removeEventListener('scroll', onNativeScroll, true);
             resizeObserver.disconnect();
             dataSub.dispose();
-            scrollSub.dispose();
             term.dispose();
             termRef.current = null;
             fitRef.current = null;
         };
-    }, [onMountHandle, followBottom]);
+    }, [onMountHandle, setAutoFollow, isAtBottom, scrollToBottomNow]);
     React.useEffect(() => {
         if (termRef.current) {
             termRef.current.options.theme = COCKPIT_THEMES[themeId].xterm;
         }
     }, [themeId]);
+    // Re-assert bottom alignment when the pane becomes visible or its height changes.
+    React.useEffect(() => {
+        const id = window.setTimeout(() => {
+            if (autoFollowRef.current)
+                scrollToBottomNow();
+        }, 60);
+        return () => window.clearTimeout(id);
+    }, [heightPct, expandedFull, scrollToBottomNow]);
     return (React.createElement("div", { className: "sshc-top-pane", style: expandedFull ? { flex: 1, minHeight: 0 } : { height: `${heightPct}%` } },
         React.createElement("div", { className: "sshc-term-bar", "data-ai-running": aiRunningCommand ? 'true' : 'false' },
             React.createElement("div", { style: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 } },
@@ -1833,13 +1890,22 @@ function TerminalPane(props) {
                         (elapsedMs / 1000).toFixed(1),
                         "s"))) : (React.createElement("span", { style: { color: 'var(--sshc-term-bar-fg, #6e7681)', fontSize: 11 } }, connected ? '可随时点击终端接管输入' : '未连接'))),
             React.createElement("div", { style: { display: 'flex', alignItems: 'center', gap: 4 } },
+                React.createElement("button", { type: "button", className: "sshc-btn", "data-active": autoFollow ? 'true' : 'false', style: { height: 20, fontSize: 10, padding: '0 6px', opacity: autoFollow ? 1 : 0.7 }, onClick: () => {
+                        if (autoFollow) {
+                            setAutoFollow(false);
+                        }
+                        else {
+                            setAutoFollow(true);
+                            scrollToBottomNow();
+                        }
+                    }, title: autoFollow ? '自动滚动已开启（点击暂停）' : '自动滚动已暂停（点击恢复并回到底部）' }, autoFollow ? '⇩ 自动滚动' : '⇩ 已暂停'),
                 React.createElement("button", { type: "button", className: "sshc-btn", style: { height: 20, fontSize: 10, padding: '0 6px' }, onClick: () => {
                         termRef.current?.clear();
-                        stickRef.current = true;
+                        setAutoFollow(true);
                     }, title: "\u6E05\u5C4F" }, "\u6E05\u5C4F"),
                 React.createElement("button", { type: "button", className: "sshc-btn", style: { height: 20, fontSize: 10, padding: '0 6px' }, onClick: () => {
-                        stickRef.current = true;
-                        termRef.current?.scrollToBottom();
+                        setAutoFollow(true);
+                        scrollToBottomNow();
                     }, title: "\u56DE\u5230\u5E95\u90E8\u5E76\u6062\u590D\u81EA\u52A8\u8DDF\u968F" }, "\u5230\u5E95\u90E8"))),
         React.createElement("div", { className: "sshc-xterm-host", ref: hostRef, onClick: () => termRef.current?.focus() })));
 }
@@ -2493,6 +2559,12 @@ const COCKPIT_CSS = `
 }
 
 .sshc-btn-active {
+  border-color: var(--sshc-accent);
+  background: var(--sshc-accent-soft);
+  color: var(--sshc-accent);
+}
+
+.sshc-btn[data-active="true"] {
   border-color: var(--sshc-accent);
   background: var(--sshc-accent-soft);
   color: var(--sshc-accent);

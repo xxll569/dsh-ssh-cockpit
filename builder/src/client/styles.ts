@@ -258,6 +258,12 @@ const COCKPIT_CSS = `
   color: var(--sshc-accent);
 }
 
+.sshc-btn[data-active="true"] {
+  border-color: var(--sshc-accent);
+  background: var(--sshc-accent-soft);
+  color: var(--sshc-accent);
+}
+
 .sshc-btn-primary {
   background: var(--dsw-alias-brand-primary, #2563eb);
   border-color: var(--dsw-alias-brand-primary, #2563eb);

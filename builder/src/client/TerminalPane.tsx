@@ -29,25 +29,41 @@ export function TerminalPane(props: TerminalPaneProps): React.ReactElement {
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
   const [elapsedMs, setElapsedMs] = useState(0)
-  // Whether the viewport should follow new output. Users scrolling up set it false
-  // so incoming AI output never yanks the view; scrolling back to the bottom, writing
-  // a fresh buffer, or pressing 到底部 re-arms it.
-  const stickRef = useRef(true)
-  const rafRef = useRef<number | null>(null)
 
-  const followBottom = useCallback((force = false) => {
-    if (!force && !stickRef.current) return
-    if (rafRef.current !== null) return
-    rafRef.current = requestAnimationFrame(() => {
-      rafRef.current = null
-      const term = termRef.current
-      if (!term) return
-      const buffer = term.buffer.active
-      if (force || stickRef.current || buffer.viewportY >= buffer.baseY) {
-        term.scrollToBottom()
-      }
-    })
+  // Auto-follow (stick to bottom). Only genuine user scroll gestures turn it off;
+  // resizing, refitting, writing a fresh buffer, or pressing 到底部 turn it back on.
+  const autoFollowRef = useRef(true)
+  const [autoFollow, setAutoFollowState] = useState(true)
+  const programmaticScrollRef = useRef(false)
+  const programmaticTimerRef = useRef<number | null>(null)
+
+  const setAutoFollow = useCallback((next: boolean) => {
+    if (autoFollowRef.current === next) return
+    autoFollowRef.current = next
+    setAutoFollowState(next)
   }, [])
+
+  const markProgrammaticScroll = useCallback(() => {
+    programmaticScrollRef.current = true
+    if (programmaticTimerRef.current !== null) window.clearTimeout(programmaticTimerRef.current)
+    programmaticTimerRef.current = window.setTimeout(() => {
+      programmaticScrollRef.current = false
+      programmaticTimerRef.current = null
+    }, 120)
+  }, [])
+
+  const isAtBottom = useCallback((term: Terminal): boolean => {
+    const buffer = term.buffer.active
+    // baseY is the last scrollable line; viewportY at baseY means fully scrolled down.
+    return buffer.viewportY >= buffer.baseY
+  }, [])
+
+  const scrollToBottomNow = useCallback((term?: Terminal | null) => {
+    const target = term ?? termRef.current
+    if (!target) return
+    markProgrammaticScroll()
+    target.scrollToBottom()
+  }, [markProgrammaticScroll])
 
   const onUserInputRef = useRef(onUserInput)
   onUserInputRef.current = onUserInput
@@ -88,12 +104,16 @@ export function TerminalPane(props: TerminalPaneProps): React.ReactElement {
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(el)
+
     const refitAndSync = () => {
       try {
         fit.fit()
         if (term.cols > 0 && term.rows > 0) {
           onResizeRef.current(term.cols, term.rows)
         }
+        // Refitting changes viewport height and can silently push the view off the
+        // bottom; restore following whenever the user has not scrolled away.
+        if (autoFollowRef.current) scrollToBottomNow(term)
       } catch {
         // ignore resize error when hidden
       }
@@ -105,7 +125,7 @@ export function TerminalPane(props: TerminalPaneProps): React.ReactElement {
         if (cancelledFonts) return
         refitAndSync()
         try { term.refresh(0, Math.max(0, term.rows - 1)) } catch { /* ignore */ }
-        followBottom()
+        if (autoFollowRef.current) scrollToBottomNow(term)
       })
     }
 
@@ -116,51 +136,76 @@ export function TerminalPane(props: TerminalPaneProps): React.ReactElement {
       onUserInputRef.current(data)
     })
 
-    // Track whether the viewport sits at the bottom; programmatic scrollToBottom()
-    // also lands there and re-arms following.
-    const scrollSub = term.onScroll(() => {
-      const buffer = term.buffer.active
-      stickRef.current = buffer.viewportY >= buffer.baseY
-    })
-    stickRef.current = true
+    // --- Detect deliberate user scrolling (wheel / keys / scrollbar drag) ---
+    const recheckAfterUserGesture = () => {
+      window.requestAnimationFrame(() => {
+        if (programmaticScrollRef.current) return
+        setAutoFollow(isAtBottom(term))
+      })
+    }
+
+    const onWheel = (event: WheelEvent) => {
+      // Only a wheel-up gesture away from the bottom stops following.
+      if (event.deltaY < 0) {
+        window.requestAnimationFrame(() => {
+          if (programmaticScrollRef.current) return
+          setAutoFollow(isAtBottom(term))
+        })
+      } else {
+        recheckAfterUserGesture()
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'PageUp' || (event.key === 'Home' && event.ctrlKey)) {
+        setAutoFollow(false)
+        return
+      }
+      if (event.key === 'PageDown' || event.key === 'End' || (event.key === 'Home' && !event.ctrlKey)) {
+        window.requestAnimationFrame(() => {
+          if (programmaticScrollRef.current) return
+          setAutoFollow(isAtBottom(term))
+        })
+      }
+    }
+    const onNativeScroll = () => {
+      // Scrollbar drags land here; programmatic scrolls are ignored via the flag.
+      if (programmaticScrollRef.current) return
+      window.requestAnimationFrame(() => {
+        if (programmaticScrollRef.current) return
+        setAutoFollow(isAtBottom(term))
+      })
+    }
+
+    el.addEventListener('wheel', onWheel, { passive: true })
+    el.addEventListener('keydown', onKeyDown, true)
+    el.addEventListener('scroll', onNativeScroll, true)
 
     const resizeObserver = new ResizeObserver(() => {
-      try {
-        fit.fit()
-        if (term.cols > 0 && term.rows > 0) {
-          onResizeRef.current(term.cols, term.rows)
-        }
-      } catch {
-        // ignore resize error when hidden
-      }
+      refitAndSync()
     })
     resizeObserver.observe(el)
 
     onMountHandle({
       resetAndWrite(text: string) {
         term.reset()
-        stickRef.current = true
-        if (text) {
-          term.write(text, () => {
-            stickRef.current = true
-            term.scrollToBottom()
-          })
-        }
-        followBottom(true)
+        setAutoFollow(true)
+        if (text) term.write(text, () => scrollToBottomNow(term))
+        scrollToBottomNow(term)
       },
       write(chunk: string) {
         if (!chunk) return
-        term.write(chunk, () => followBottom())
-        // Fallback for browsers that never invoke the write callback.
-        followBottom()
+        // Scroll after the chunk has actually been parsed into the buffer.
+        term.write(chunk, () => {
+          if (autoFollowRef.current) scrollToBottomNow(term)
+        })
       },
       clear() {
         term.clear()
-        stickRef.current = true
+        setAutoFollow(true)
       },
       scrollToBottom() {
-        stickRef.current = true
-        term.scrollToBottom()
+        setAutoFollow(true)
+        scrollToBottomNow(term)
       },
       focus() {
         term.focus()
@@ -169,25 +214,35 @@ export function TerminalPane(props: TerminalPaneProps): React.ReactElement {
 
     return () => {
       cancelledFonts = true
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current)
-        rafRef.current = null
+      if (programmaticTimerRef.current !== null) {
+        window.clearTimeout(programmaticTimerRef.current)
+        programmaticTimerRef.current = null
       }
       onMountHandle(null)
+      el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('keydown', onKeyDown, true)
+      el.removeEventListener('scroll', onNativeScroll, true)
       resizeObserver.disconnect()
       dataSub.dispose()
-      scrollSub.dispose()
       term.dispose()
       termRef.current = null
       fitRef.current = null
     }
-  }, [onMountHandle, followBottom])
+  }, [onMountHandle, setAutoFollow, isAtBottom, scrollToBottomNow])
 
   useEffect(() => {
     if (termRef.current) {
       termRef.current.options.theme = COCKPIT_THEMES[themeId].xterm
     }
   }, [themeId])
+
+  // Re-assert bottom alignment when the pane becomes visible or its height changes.
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      if (autoFollowRef.current) scrollToBottomNow()
+    }, 60)
+    return () => window.clearTimeout(id)
+  }, [heightPct, expandedFull, scrollToBottomNow])
 
   return (
     <div
@@ -213,10 +268,27 @@ export function TerminalPane(props: TerminalPaneProps): React.ReactElement {
           <button
             type="button"
             className="sshc-btn"
+            data-active={autoFollow ? 'true' : 'false'}
+            style={{ height: 20, fontSize: 10, padding: '0 6px', opacity: autoFollow ? 1 : 0.7 }}
+            onClick={() => {
+              if (autoFollow) {
+                setAutoFollow(false)
+              } else {
+                setAutoFollow(true)
+                scrollToBottomNow()
+              }
+            }}
+            title={autoFollow ? '自动滚动已开启（点击暂停）' : '自动滚动已暂停（点击恢复并回到底部）'}
+          >
+            {autoFollow ? '⇩ 自动滚动' : '⇩ 已暂停'}
+          </button>
+          <button
+            type="button"
+            className="sshc-btn"
             style={{ height: 20, fontSize: 10, padding: '0 6px' }}
             onClick={() => {
               termRef.current?.clear()
-              stickRef.current = true
+              setAutoFollow(true)
             }}
             title="清屏"
           >
@@ -227,8 +299,8 @@ export function TerminalPane(props: TerminalPaneProps): React.ReactElement {
             className="sshc-btn"
             style={{ height: 20, fontSize: 10, padding: '0 6px' }}
             onClick={() => {
-              stickRef.current = true
-              termRef.current?.scrollToBottom()
+              setAutoFollow(true)
+              scrollToBottomNow()
             }}
             title="回到底部并恢复自动跟随"
           >
