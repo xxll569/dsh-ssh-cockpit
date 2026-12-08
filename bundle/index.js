@@ -29028,6 +29028,22 @@ class SshSessionController {
                 resolve();
             });
             client.once('error', (err) => fail(err instanceof Error ? err : new Error(String(err))));
+            // Keep a permanent error handler: after handshake, network errors / keepalive
+            // timeouts otherwise have no listener and crash the connection silently.
+            client.on('error', (err) => {
+                const msg = err instanceof Error ? err.message : String(err);
+                if (!settled) {
+                    fail(err instanceof Error ? err : new Error(msg));
+                    return;
+                }
+                if (this.client !== client)
+                    return;
+                this.status = 'disconnected';
+                this.errorMessage = msg;
+                this.appendTerminalData(`\r\n\x1b[38;5;203m● SSH connection error: ${msg}\x1b[0m\r\n`);
+                this.teardownConnectionOnly();
+                this.emitState();
+            });
             client.once('close', () => {
                 if (!settled) {
                     fail(new Error('SSH connection closed during handshake'));
@@ -29057,8 +29073,10 @@ class SshSessionController {
                 ...(opts.password ? { password: opts.password, tryKeyboard: true } : {}),
                 ...(privateKey ? { privateKey } : {}),
                 readyTimeout: 12000,
-                keepaliveInterval: 10000,
-                keepaliveCountMax: 3,
+                // Keepalive must survive a slow/laggy server: 20s x 4 misses = 80s grace
+                // instead of the old 30s which dropped connections mysteriously.
+                keepaliveInterval: 20000,
+                keepaliveCountMax: 4,
             });
         }).catch((err) => {
             const msg = formatSshErrorMessage(err);
@@ -29100,6 +29118,15 @@ class SshSessionController {
         shell.stderr?.on('data', (chunk) => {
             this.handleShellOutput(chunk.toString('utf8'));
         });
+        shell.on('error', (err) => {
+            if (this.shellStream !== shell)
+                return;
+            this.status = 'disconnected';
+            this.errorMessage = err.message;
+            this.appendTerminalData(`\r\n\x1b[38;5;203m● Remote shell error: ${err.message}\x1b[0m\r\n`);
+            this.teardownConnectionOnly();
+            this.emitState();
+        });
         shell.once('close', () => {
             if (this.shellStream === shell && this.status === 'connected') {
                 this.status = 'disconnected';
@@ -29107,6 +29134,12 @@ class SshSessionController {
                 this.teardownConnectionOnly();
                 this.emitState();
             }
+        });
+        sftp.on('error', (err) => {
+            if (this.sftp !== sftp)
+                return;
+            this.errorMessage = err.message;
+            this.emitState();
         });
         // Resolve initial home directory and OS info quickly via SFTP + exec
         try {
