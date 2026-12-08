@@ -22,6 +22,7 @@ const MAX_CHUNKS_RETAINED = 400
 const MAX_PREVIEW_BYTES = 256 * 1024
 const MAX_EXEC_OUTPUT_CHARS = 64 * 1024
 const MAX_COMMAND_HISTORY = 100
+const MAX_RECONNECT_ATTEMPTS = 5
 
 // eslint-disable-next-line no-control-regex
 const ANSI_STRIP_RE = /[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><~]/g
@@ -150,6 +151,11 @@ export class SshSessionController {
   private listeners = new Set<SessionListener>()
   private activeUploads = new Map<string, { path: string; stream: ReturnType<SFTPWrapper['createWriteStream']>; written: number; sftp: SFTPWrapper }>()
   private disposed = false
+  private lastConnectOptions: SshConnectOptions | undefined
+  private reconnectTimer: ReturnType<typeof setTimeout> | undefined
+  private reconnectAttempts = 0
+  private reconnecting = false
+  private lastError: string | undefined
 
   constructor(sessionId: string) {
     this.sessionId = sessionId
@@ -268,6 +274,12 @@ export class SshSessionController {
 
   async connect(opts: SshConnectOptions): Promise<SshSessionSnapshot> {
     if (this.disposed) throw new Error('Session controller disposed')
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = undefined
+    }
+    if (!this.reconnecting) this.reconnectAttempts = 0
+    this.lastConnectOptions = { ...opts }
     this.teardownConnection()
 
     this.host = opts.host.trim()
@@ -343,21 +355,25 @@ export class SshSessionController {
           return
         }
         if (this.client !== client) return
+        this.lastError = msg
         this.status = 'disconnected'
         this.errorMessage = msg
         this.appendTerminalData(`\r\n\x1b[38;5;203m● SSH connection error: ${msg}\x1b[0m\r\n`)
         this.teardownConnectionOnly()
-        this.emitState()
+        this.scheduleReconnect(msg)
       })
       client.once('close', () => {
         if (!settled) {
           fail(new Error('SSH connection closed during handshake'))
         } else if (this.client === client && this.status === 'connected') {
+          const reason = this.lastError
+            ? `连接已断开（${this.lastError}）`
+            : 'Connection closed by remote host（远端主动关闭，常见于服务器空闲超时、网络切换或防火墙中断）'
           this.status = 'disconnected'
-          this.errorMessage = 'Connection closed by remote host'
-          this.appendTerminalData('\r\n\x1b[38;5;214m● SSH connection closed.\x1b[0m\r\n')
+          this.errorMessage = reason
+          this.appendTerminalData(`\r\n\x1b[38;5;214m● ${reason}\x1b[0m\r\n`)
           this.teardownConnectionOnly()
-          this.emitState()
+          this.scheduleReconnect(reason)
         }
       })
 
@@ -426,18 +442,21 @@ export class SshSessionController {
     })
     shell.on('error', (err: Error) => {
       if (this.shellStream !== shell) return
+      this.lastError = err.message
       this.status = 'disconnected'
       this.errorMessage = err.message
       this.appendTerminalData(`\r\n\x1b[38;5;203m● Remote shell error: ${err.message}\x1b[0m\r\n`)
       this.teardownConnectionOnly()
-      this.emitState()
+      this.scheduleReconnect(`远程 shell 错误：${err.message}`)
     })
     shell.once('close', () => {
       if (this.shellStream === shell && this.status === 'connected') {
         this.status = 'disconnected'
-        this.appendTerminalData('\r\n\x1b[38;5;214m● Remote shell exited.\x1b[0m\r\n')
+        const reason = '远程 shell 已退出（服务器可能因空闲超时或权限策略关闭了会话）'
+        this.errorMessage = reason
+        this.appendTerminalData(`\r\n\x1b[38;5;214m● ${reason}\x1b[0m\r\n`)
         this.teardownConnectionOnly()
-        this.emitState()
+        this.scheduleReconnect(reason)
       }
     })
     sftp.on('error', (err: Error) => {
@@ -460,6 +479,9 @@ export class SshSessionController {
     this.osInfo = await this.probeOsInfo(client)
     this.status = 'connected'
     this.errorMessage = undefined
+    this.lastError = undefined
+    this.reconnectAttempts = 0
+    this.reconnecting = false
     this.treeRefreshSeq += 1
     this.appendTerminalData(`\x1b[38;5;82m● Connected (${this.osInfo ?? 'POSIX'} · ${this.cwd})\x1b[0m\r\n`)
     this.emitState()
@@ -480,6 +502,14 @@ export class SshSessionController {
   }
 
   disconnect(): SshSessionSnapshot {
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = undefined
+    }
+    this.lastConnectOptions = undefined
+    this.reconnectAttempts = 0
+    this.reconnecting = false
+    this.lastError = undefined
     this.teardownConnection()
     this.status = 'disconnected'
     this.errorMessage = undefined
@@ -1046,8 +1076,55 @@ export class SshSessionController {
 
   dispose(): void {
     this.disposed = true
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = undefined
+    }
+    this.lastConnectOptions = undefined
     this.teardownConnection()
     this.listeners.clear()
+  }
+
+  /**
+   * Reconnect automatically after an unexpected drop (remote idle timeout, network
+   * change, keepalive failure). Up to MAX_RECONNECT_ATTEMPTS with exponential backoff;
+   * manual disconnect() clears the saved options so it never fights the user.
+   */
+  private scheduleReconnect(reason: string): void {
+    if (this.disposed) return
+    const opts = this.lastConnectOptions
+    if (!opts) {
+      this.emitState()
+      return
+    }
+    if (this.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+      this.status = 'disconnected'
+      this.errorMessage = `自动重连 ${MAX_RECONNECT_ATTEMPTS} 次均失败（${reason}），请手动重新连接`
+      this.appendTerminalData(`\r\n\x1b[38;5;203m● ${this.errorMessage}\x1b[0m\r\n`)
+      this.emitState()
+      return
+    }
+    this.reconnectAttempts += 1
+    const attempt = this.reconnectAttempts
+    const delay = Math.min(15000, 1000 * Math.pow(2, attempt - 1))
+    this.status = 'connecting'
+    this.errorMessage = `连接中断，正在自动重连（${attempt}/${MAX_RECONNECT_ATTEMPTS}）：${reason}`
+    this.appendTerminalData(
+      `\r\n\x1b[38;5;214m● 连接中断（${reason}），${Math.max(1, Math.round(delay / 1000))} 秒后自动重连（${attempt}/${MAX_RECONNECT_ATTEMPTS}）...\x1b[0m\r\n`,
+    )
+    this.emitState()
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = undefined
+      if (this.disposed) return
+      this.reconnecting = true
+      void this.connect(opts).catch((err: unknown) => {
+        // connect() already reported the failure; schedule the next attempt.
+        const msg = err instanceof Error ? err.message : String(err)
+        this.reconnecting = false
+        this.scheduleReconnect(msg)
+      })
+    }, delay)
   }
 
   private handleShellOutput(raw: string): void {

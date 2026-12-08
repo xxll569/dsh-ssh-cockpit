@@ -2209,6 +2209,7 @@ function CockpitBody(props) {
                 React.createElement("span", { className: "sshc-status-dot", "data-status": snapshot.status, title: statusLabel }),
                 React.createElement("span", { className: "sshc-target", title: snapshot.host ? `${snapshot.username}@${snapshot.host}:${snapshot.port}` : 'Remote SSH Cockpit' }, snapshot.host ? `${snapshot.username}@${snapshot.host}:${snapshot.port}` : 'SSH 远程控制台'),
                 snapshot.osInfo ? React.createElement("span", { className: "sshc-pill" }, snapshot.osInfo) : null,
+                snapshot.status === 'connecting' ? (React.createElement("span", { className: "sshc-pill sshc-pill-live", title: snapshot.errorMessage ?? '正在重新建立 SSH 连接' }, "\u6B63\u5728\u81EA\u52A8\u91CD\u8FDE\u2026")) : null,
                 snapshot.rttMs !== undefined && isConnected ? (React.createElement("span", { className: "sshc-pill" },
                     snapshot.rttMs,
                     "ms")) : null,

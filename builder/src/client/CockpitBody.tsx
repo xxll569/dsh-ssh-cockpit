@@ -350,6 +350,11 @@ export function CockpitBody(props: CockpitBodyProps): React.ReactElement {
             {snapshot.host ? `${snapshot.username}@${snapshot.host}:${snapshot.port}` : 'SSH 远程控制台'}
           </span>
           {snapshot.osInfo ? <span className="sshc-pill">{snapshot.osInfo}</span> : null}
+          {snapshot.status === 'connecting' ? (
+            <span className="sshc-pill sshc-pill-live" title={snapshot.errorMessage ?? '正在重新建立 SSH 连接'}>
+              正在自动重连…
+            </span>
+          ) : null}
           {snapshot.rttMs !== undefined && isConnected ? (
             <span className="sshc-pill">{snapshot.rttMs}ms</span>
           ) : null}
