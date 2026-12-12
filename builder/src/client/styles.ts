@@ -1358,8 +1358,13 @@ const COCKPIT_CSS = `
   cursor: pointer;
 }
 
-.sshc-ctx-item:hover {
+.sshc-ctx-item:hover:not(:disabled) {
   background: var(--dsw-alias-bg-layer-2, rgba(128,128,128,0.14));
+}
+
+.sshc-ctx-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .sshc-ctx-item[data-danger="true"] {

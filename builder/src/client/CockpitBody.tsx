@@ -122,6 +122,8 @@ export function CockpitBody(props: CockpitBodyProps): React.ReactElement {
   const lastSampleAtRef = useRef<number>(0)
   const prevStatusRef = useRef<SshConnectionStatus>('disconnected')
   const lastReplaySeqRef = useRef<number | undefined>(undefined)
+  const seenRemotePreviewKeyRef = useRef<string | undefined>(undefined)
+  const dismissedPreviewKeyRef = useRef<string | undefined>(undefined)
 
   const recordSample = useCallback((snap: SshSessionSnapshot) => {
     const m = snap.metrics
@@ -145,7 +147,20 @@ export function CockpitBody(props: CockpitBodyProps): React.ReactElement {
   const applyIncomingSnapshot = useCallback((snap: SshSessionSnapshot) => {
     const prevStatus = prevStatusRef.current
     prevStatusRef.current = snap.status
-    setSnapshot(snap)
+    const remotePreview = snap.activePreview
+    const remoteKey = remotePreview ? `${remotePreview.path}:${remotePreview.updatedAt}` : undefined
+    const isNewRemotePreview = Boolean(
+      remotePreview &&
+      remoteKey !== seenRemotePreviewKeyRef.current &&
+      remoteKey !== dismissedPreviewKeyRef.current,
+    )
+    if (remoteKey) {
+      seenRemotePreviewKeyRef.current = remoteKey
+    }
+    setSnapshot((prev) => ({
+      ...snap,
+      activePreview: isNewRemotePreview ? remotePreview : prev.activePreview,
+    }))
     recordSample(snap)
     // Only auto-close the connect form on an actual transition into 'connected',
     // not on periodic 4s telemetry updates while the user is filling out "切换主机".
@@ -193,6 +208,8 @@ export function CockpitBody(props: CockpitBodyProps): React.ReactElement {
   useEffect(() => {
     lastReplaySeqRef.current = undefined
     pendingBufferRef.current = undefined
+    seenRemotePreviewKeyRef.current = undefined
+    dismissedPreviewKeyRef.current = undefined
     const client = new SessionStreamClient(sessionId, connection, {
       onSnapshot(snap, terminalBuffer) {
         applyIncomingSnapshot(snap)
@@ -235,6 +252,8 @@ export function CockpitBody(props: CockpitBodyProps): React.ReactElement {
   }) => {
     setHistory([])
     lastSampleAtRef.current = 0
+    seenRemotePreviewKeyRef.current = undefined
+    dismissedPreviewKeyRef.current = undefined
     const res = await sshApi<{ snapshot: SshSessionSnapshot }>('connect', {
       sessionId,
       ...params,
@@ -249,6 +268,8 @@ export function CockpitBody(props: CockpitBodyProps): React.ReactElement {
     try {
       const res = await sshApi<{ snapshot: SshSessionSnapshot }>('disconnect', { sessionId })
       prevStatusRef.current = res.snapshot.status
+      seenRemotePreviewKeyRef.current = undefined
+      dismissedPreviewKeyRef.current = undefined
       setSnapshot(res.snapshot)
       setHistory([])
       lastSampleAtRef.current = 0
@@ -261,14 +282,13 @@ export function CockpitBody(props: CockpitBodyProps): React.ReactElement {
     setRefreshingMetrics(true)
     try {
       const res = await sshApi<{ snapshot: SshSessionSnapshot }>('refreshTelemetry', { sessionId })
-      setSnapshot(res.snapshot)
-      recordSample(res.snapshot)
+      applyIncomingSnapshot(res.snapshot)
     } catch {
       // ignore transient error
     } finally {
       setRefreshingMetrics(false)
     }
-  }, [sessionId, recordSample])
+  }, [sessionId, applyIncomingSnapshot])
 
   const handleOpenInFiles = useCallback((targetPath: string) => {
     setBottomTab('files')
@@ -289,19 +309,23 @@ export function CockpitBody(props: CockpitBodyProps): React.ReactElement {
   }, [])
 
   const handleClosePreview = useCallback(() => {
+    if (seenRemotePreviewKeyRef.current) {
+      dismissedPreviewKeyRef.current = seenRemotePreviewKeyRef.current
+    }
     setSnapshot(prev => ({ ...prev, activePreview: undefined }))
-  }, [])
+    void sshApi('clearPreview', { sessionId }).catch(() => undefined)
+  }, [sessionId])
 
   const handleClearCommands = useCallback(async () => {
     setPersistedCommands([])
     saveLocalCmdHistory(sessionId, [])
     try {
       const res = await sshApi<{ snapshot: SshSessionSnapshot }>('clearCommands', { sessionId })
-      setSnapshot(res.snapshot)
+      applyIncomingSnapshot(res.snapshot)
     } catch {
       // ignore if older host doesn't expose clearCommands
     }
-  }, [sessionId])
+  }, [sessionId, applyIncomingSnapshot])
 
   // Vertical splitter drag
   useEffect(() => {
@@ -518,89 +542,88 @@ export function CockpitBody(props: CockpitBodyProps): React.ReactElement {
               </div>
             </div>
 
-            {!bottomCollapsed ? (
-              bottomTab === 'files' ? (
-                <ExplorerPane
-                  sessionId={sessionId}
-                  connected={isConnected}
-                  cwd={snapshot.cwd}
-                  treeRefreshSeq={snapshot.treeRefreshSeq}
-                  activePreview={snapshot.activePreview}
-                  jumpRequest={jumpRequest}
-                  onOpenPreview={handleOpenPreview}
-                  onClosePreview={handleClosePreview}
-                />
-              ) : bottomTab === 'monitor' ? (
-                <MonitorPane
-                  metrics={snapshot.metrics}
-                  rttMs={snapshot.rttMs}
-                  osInfo={snapshot.osInfo}
-                  history={history}
-                  onRefresh={() => void handleRefreshTelemetry()}
-                  refreshing={refreshingMetrics}
-                  onOpenInFiles={handleOpenInFiles}
-                />
-              ) : (
-                <div className="sshc-cmd-list">
-                  <div className="sshc-mon-top" style={{ marginBottom: 2 }}>
-                    <span style={{ fontSize: 12, color: 'var(--dsw-alias-label-secondary, #64748b)' }}>
-                      共 {allCommands.length} 条记录（本地持久化，最多保留 100 条）
-                    </span>
-                    {allCommands.length > 0 ? (
-                      <button
-                        type="button"
-                        className="sshc-btn"
-                        style={{ height: 22, fontSize: 11 }}
-                        onClick={() => void handleClearCommands()}
-                      >
-                        清空记录
-                      </button>
-                    ) : null}
-                  </div>
-                  {allCommands.length === 0 ? (
-                    <div className="sshc-empty">
-                      <div style={{ fontSize: 18 }}>⚡</div>
-                      <div>暂无 AI 远程命令记录</div>
-                      <div style={{ fontSize: 12, opacity: 0.75 }}>
-                        当你在左侧对话中让 AI 执行排查或修改时，每条指令和耗时都会记录在这里
-                      </div>
-                    </div>
-                  ) : (
-                    allCommands.map((cmd) => (
-                      <div key={cmd.id} className="sshc-cmd-item">
-                        <div className="sshc-cmd-top">
-                          <span
-                            className={`sshc-pill ${cmd.status === 'running' ? 'sshc-pill-live' : ''}`}
-                            style={
-                              cmd.status === 'done'
-                                ? { color: '#16a34a', borderColor: 'rgba(22, 163, 74, 0.35)' }
-                                : cmd.status === 'error'
-                                  ? { color: '#dc2626', borderColor: 'rgba(220, 38, 38, 0.35)' }
-                                  : undefined
-                            }
-                          >
-                            {cmd.status === 'running'
-                              ? '执行中...'
-                              : cmd.status === 'done'
-                                ? `✓ exit ${cmd.exitCode ?? 0}`
-                                : `✗ exit ${cmd.exitCode ?? -1}`}
-                          </span>
-                          <span style={{ fontFamily: 'var(--sshc-mono)', fontSize: 11, color: 'var(--dsw-alias-label-tertiary, #64748b)' }}>
-                            {cmd.durationMs !== undefined ? `${(cmd.durationMs / 1000).toFixed(2)}s · ` : ''}
-                            {new Date(cmd.startedAt).toLocaleTimeString()}
-                          </span>
-                        </div>
-                        <div className="sshc-cmd-code">{cmd.command}</div>
-                        {cmd.description ? (
-                          <div style={{ fontSize: 12, color: 'var(--dsw-alias-label-secondary, #64748b)' }}>
-                            {cmd.description}
-                          </div>
-                        ) : null}
-                      </div>
-                    ))
-                  )}
+            <div style={{ display: !bottomCollapsed && bottomTab === 'files' ? 'flex' : 'none', flex: 1, minHeight: 0, flexDirection: 'column' }}>
+              <ExplorerPane
+                sessionId={sessionId}
+                connected={isConnected}
+                cwd={snapshot.cwd}
+                treeRefreshSeq={snapshot.treeRefreshSeq}
+                activePreview={snapshot.activePreview}
+                jumpRequest={jumpRequest}
+                onOpenPreview={handleOpenPreview}
+                onClosePreview={handleClosePreview}
+              />
+            </div>
+            {!bottomCollapsed && bottomTab === 'monitor' ? (
+              <MonitorPane
+                metrics={snapshot.metrics}
+                rttMs={snapshot.rttMs}
+                osInfo={snapshot.osInfo}
+                history={history}
+                onRefresh={() => void handleRefreshTelemetry()}
+                refreshing={refreshingMetrics}
+                onOpenInFiles={handleOpenInFiles}
+              />
+            ) : !bottomCollapsed && bottomTab === 'commands' ? (
+              <div className="sshc-cmd-list">
+                <div className="sshc-mon-top" style={{ marginBottom: 2 }}>
+                  <span style={{ fontSize: 12, color: 'var(--dsw-alias-label-secondary, #64748b)' }}>
+                    共 {allCommands.length} 条记录（本地持久化，最多保留 100 条）
+                  </span>
+                  {allCommands.length > 0 ? (
+                    <button
+                      type="button"
+                      className="sshc-btn"
+                      style={{ height: 22, fontSize: 11 }}
+                      onClick={() => void handleClearCommands()}
+                    >
+                      清空记录
+                    </button>
+                  ) : null}
                 </div>
-              )
+                {allCommands.length === 0 ? (
+                  <div className="sshc-empty">
+                    <div style={{ fontSize: 18 }}>⚡</div>
+                    <div>暂无 AI 远程命令记录</div>
+                    <div style={{ fontSize: 12, opacity: 0.75 }}>
+                      当你在左侧对话中让 AI 执行排查或修改时，每条指令和耗时都会记录在这里
+                    </div>
+                  </div>
+                ) : (
+                  allCommands.map((cmd) => (
+                    <div key={cmd.id} className="sshc-cmd-item">
+                      <div className="sshc-cmd-top">
+                        <span
+                          className={`sshc-pill ${cmd.status === 'running' ? 'sshc-pill-live' : ''}`}
+                          style={
+                            cmd.status === 'done'
+                              ? { color: '#16a34a', borderColor: 'rgba(22, 163, 74, 0.35)' }
+                              : cmd.status === 'error'
+                                ? { color: '#dc2626', borderColor: 'rgba(220, 38, 38, 0.35)' }
+                                : undefined
+                          }
+                        >
+                          {cmd.status === 'running'
+                            ? '执行中...'
+                            : cmd.status === 'done'
+                              ? `✓ exit ${cmd.exitCode ?? 0}`
+                              : `✗ exit ${cmd.exitCode ?? -1}`}
+                        </span>
+                        <span style={{ fontFamily: 'var(--sshc-mono)', fontSize: 11, color: 'var(--dsw-alias-label-tertiary, #64748b)' }}>
+                          {cmd.durationMs !== undefined ? `${(cmd.durationMs / 1000).toFixed(2)}s · ` : ''}
+                          {new Date(cmd.startedAt).toLocaleTimeString()}
+                        </span>
+                      </div>
+                      <div className="sshc-cmd-code">{cmd.command}</div>
+                      {cmd.description ? (
+                        <div style={{ fontSize: 12, color: 'var(--dsw-alias-label-secondary, #64748b)' }}>
+                          {cmd.description}
+                        </div>
+                      ) : null}
+                    </div>
+                  ))
+                )}
+              </div>
             ) : null}
           </div>
         </div>

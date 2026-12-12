@@ -28907,6 +28907,13 @@ class SshSessionController {
         this.emitState();
         return this.getSnapshot();
     }
+    clearPreview() {
+        if (this.activePreview !== undefined) {
+            this.activePreview = undefined;
+            this.emitState();
+        }
+        return this.getSnapshot();
+    }
     subscribe(listener) {
         this.listeners.add(listener);
         return () => {
@@ -30560,6 +30567,10 @@ function apply(ctx) {
                 }
                 if (action === 'clearCommands') {
                     const snapshot = ctrl.clearCommandHistory();
+                    return jsonResponse({ ok: true, snapshot });
+                }
+                if (action === 'clearPreview') {
+                    const snapshot = ctrl.clearPreview();
                     return jsonResponse({ ok: true, snapshot });
                 }
                 if (action === 'scanDiskUsage') {

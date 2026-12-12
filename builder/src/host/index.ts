@@ -287,6 +287,11 @@ export function apply(ctx: Context): void {
           return jsonResponse({ ok: true, snapshot })
         }
 
+        if (action === 'clearPreview') {
+          const snapshot = ctrl.clearPreview()
+          return jsonResponse({ ok: true, snapshot })
+        }
+
         if (action === 'scanDiskUsage') {
           const targetPath = typeof body.path === 'string' ? body.path : undefined
           const report = await ctrl.scanDiskUsage(targetPath)

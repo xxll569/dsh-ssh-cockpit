@@ -232,27 +232,60 @@ export function ExplorerPane(props: ExplorerPaneProps): React.ReactElement {
     await Promise.all(targets.map(k => loadDirectory(k)))
   }, [browsedPath, expanded, dirErrors, loadDirectory])
 
-  // Follow cwd changes automatically: expand ancestors down to cwd and refresh
+  const prevConnectedRef = useRef(false)
+  const prevCwdRef = useRef<string | undefined>(undefined)
+  const prevRefreshSeqRef = useRef<number>(treeRefreshSeq)
+  const refreshVisibleDirsRef = useRef(refreshVisibleDirs)
+  refreshVisibleDirsRef.current = refreshVisibleDirs
+  const browsedPathRef = useRef(browsedPath)
+  browsedPathRef.current = browsedPath
+
+  // Follow cwd changes only on initial connect or when cwd actually changes;
+  // when only treeRefreshSeq increments (upload / rename / delete / AI write),
+  // keep the user's current browsedPath and just refresh visible directories.
   useEffect(() => {
-    if (!connected) return
-    const target = cwd || '/'
-    setBrowsedPath(target)
-    setPathInput(target)
-    const ancestors = ancestorPaths(target)
-    setExpanded(prev => {
-      const next = { ...prev }
-      for (const a of ancestors) next[a] = true
-      return next
-    })
-    void Promise.all(ancestors.map(a => loadDirectory(a))).then(() => {
-      scrollRowIntoView(target)
-    })
+    if (!connected) {
+      prevConnectedRef.current = false
+      prevCwdRef.current = undefined
+      prevRefreshSeqRef.current = treeRefreshSeq
+      return
+    }
+    const cwdChanged = !prevConnectedRef.current || prevCwdRef.current !== cwd
+    if (cwdChanged) {
+      prevConnectedRef.current = true
+      prevCwdRef.current = cwd
+      prevRefreshSeqRef.current = treeRefreshSeq
+      const target = cwd || '/'
+      setBrowsedPath(target)
+      setPathInput(target)
+      const ancestors = ancestorPaths(target)
+      setExpanded(prev => {
+        const next = { ...prev }
+        for (const a of ancestors) next[a] = true
+        return next
+      })
+      void Promise.all(ancestors.map(a => loadDirectory(a))).then(() => {
+        scrollRowIntoView(target)
+      })
+      return
+    }
+    if (prevRefreshSeqRef.current !== treeRefreshSeq) {
+      prevRefreshSeqRef.current = treeRefreshSeq
+      void refreshVisibleDirsRef.current()
+    }
   }, [connected, cwd, treeRefreshSeq, loadDirectory, scrollRowIntoView])
 
-  // Sync left tree selection when AI opens a file preview
+  // Sync left tree selection when AI opens a new file preview
+  const prevPreviewPathRef = useRef<string | undefined>(activePreview?.path)
   useEffect(() => {
-    if (!connected || !activePreview?.path) return
-    const parent = parentDirOf(activePreview.path)
+    if (!connected) {
+      prevPreviewPathRef.current = undefined
+      return
+    }
+    const nextPath = activePreview?.path
+    if (!nextPath || nextPath === prevPreviewPathRef.current) return
+    prevPreviewPathRef.current = nextPath
+    const parent = parentDirOf(nextPath)
     setBrowsedPath(parent)
     setPathInput(parent)
     const ancestors = ancestorPaths(parent)
@@ -466,7 +499,40 @@ export function ExplorerPane(props: ExplorerPaneProps): React.ReactElement {
       })
       setMoveTarget(undefined)
       setRenameTarget(undefined)
-      await refreshVisibleDirs(parentDirOf(res.to))
+
+      const openKeys = Object.keys(expanded).filter(
+        k => expanded[k] && !(k in dirErrors) && k !== res.from && !k.startsWith(`${res.from}/`),
+      )
+      let nextBrowsed = browsedPathRef.current
+      if (nextBrowsed === res.from || nextBrowsed.startsWith(`${res.from}/`)) {
+        nextBrowsed = `${res.to}${nextBrowsed.slice(res.from.length)}`
+        setBrowsedPath(nextBrowsed)
+        setPathInput(nextBrowsed)
+      }
+      setExpanded((prev) => {
+        const next: Record<string, boolean> = {}
+        for (const [k, v] of Object.entries(prev)) {
+          if (k === res.from || k.startsWith(`${res.from}/`)) {
+            next[`${res.to}${k.slice(res.from.length)}`] = v
+          } else {
+            next[k] = v
+          }
+        }
+        return next
+      })
+      setDirMap((prev) => {
+        const next: Record<string, SshFileEntry[]> = {}
+        for (const [k, v] of Object.entries(prev)) {
+          if (k !== res.from && !k.startsWith(`${res.from}/`)) {
+            next[k] = v
+          }
+        }
+        return next
+      })
+
+      const targets = Array.from(new Set([nextBrowsed, parentDirOf(res.from), parentDirOf(res.to), ...openKeys]))
+      await Promise.all(targets.map(k => loadDirectory(k)))
+
       if (res.from !== res.to) {
         if (transferClearTimerRef.current) clearTimeout(transferClearTimerRef.current)
         setTransferError(undefined)
@@ -482,7 +548,7 @@ export function ExplorerPane(props: ExplorerPaneProps): React.ReactElement {
     } finally {
       setOpBusy(false)
     }
-  }, [sessionId, refreshVisibleDirs])
+  }, [sessionId, expanded, dirErrors, loadDirectory])
 
   const handleConfirmRename = useCallback(async (e: React.FormEvent) => {
     e.preventDefault()
@@ -529,21 +595,52 @@ export function ExplorerPane(props: ExplorerPaneProps): React.ReactElement {
 
   const handleConfirmDelete = useCallback(async () => {
     if (!deleteTarget) return
+    const deletedPath = deleteTarget.path
     setOpBusy(true)
     setOpError(undefined)
     try {
       await sshApi('deletePath', {
         sessionId,
-        path: deleteTarget.path,
+        path: deletedPath,
       })
       setDeleteTarget(undefined)
-      await refreshVisibleDirs()
+
+      const openKeys = Object.keys(expanded).filter(
+        k => expanded[k] && !(k in dirErrors) && k !== deletedPath && !k.startsWith(`${deletedPath}/`),
+      )
+      let nextBrowsed = browsedPathRef.current
+      if (nextBrowsed === deletedPath || nextBrowsed.startsWith(`${deletedPath}/`)) {
+        nextBrowsed = parentDirOf(deletedPath)
+        setBrowsedPath(nextBrowsed)
+        setPathInput(nextBrowsed)
+      }
+      setExpanded((prev) => {
+        const next: Record<string, boolean> = {}
+        for (const [k, v] of Object.entries(prev)) {
+          if (k !== deletedPath && !k.startsWith(`${deletedPath}/`)) {
+            next[k] = v
+          }
+        }
+        return next
+      })
+      setDirMap((prev) => {
+        const next: Record<string, SshFileEntry[]> = {}
+        for (const [k, v] of Object.entries(prev)) {
+          if (k !== deletedPath && !k.startsWith(`${deletedPath}/`)) {
+            next[k] = v
+          }
+        }
+        return next
+      })
+
+      const targets = Array.from(new Set([nextBrowsed, parentDirOf(deletedPath), ...openKeys]))
+      await Promise.all(targets.map(k => loadDirectory(k)))
     } catch (err) {
       setOpError(friendlyActionError(err))
     } finally {
       setOpBusy(false)
     }
-  }, [deleteTarget, sessionId, refreshVisibleDirs])
+  }, [deleteTarget, sessionId, expanded, dirErrors, loadDirectory])
 
   // Left column: folders-only tree
   const renderFolderNodes = (dirPath: string, depth: number): React.ReactNode => {

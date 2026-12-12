@@ -625,29 +625,60 @@ function ExplorerPane(props) {
         const targets = Array.from(new Set([browsedPath, ...(extraDir ? [extraDir] : []), ...openKeys]));
         await Promise.all(targets.map(k => loadDirectory(k)));
     }, [browsedPath, expanded, dirErrors, loadDirectory]);
-    // Follow cwd changes automatically: expand ancestors down to cwd and refresh
+    const prevConnectedRef = React.useRef(false);
+    const prevCwdRef = React.useRef(undefined);
+    const prevRefreshSeqRef = React.useRef(treeRefreshSeq);
+    const refreshVisibleDirsRef = React.useRef(refreshVisibleDirs);
+    refreshVisibleDirsRef.current = refreshVisibleDirs;
+    const browsedPathRef = React.useRef(browsedPath);
+    browsedPathRef.current = browsedPath;
+    // Follow cwd changes only on initial connect or when cwd actually changes;
+    // when only treeRefreshSeq increments (upload / rename / delete / AI write),
+    // keep the user's current browsedPath and just refresh visible directories.
     React.useEffect(() => {
-        if (!connected)
+        if (!connected) {
+            prevConnectedRef.current = false;
+            prevCwdRef.current = undefined;
+            prevRefreshSeqRef.current = treeRefreshSeq;
             return;
-        const target = cwd || '/';
-        setBrowsedPath(target);
-        setPathInput(target);
-        const ancestors = ancestorPaths(target);
-        setExpanded(prev => {
-            const next = { ...prev };
-            for (const a of ancestors)
-                next[a] = true;
-            return next;
-        });
-        void Promise.all(ancestors.map(a => loadDirectory(a))).then(() => {
-            scrollRowIntoView(target);
-        });
+        }
+        const cwdChanged = !prevConnectedRef.current || prevCwdRef.current !== cwd;
+        if (cwdChanged) {
+            prevConnectedRef.current = true;
+            prevCwdRef.current = cwd;
+            prevRefreshSeqRef.current = treeRefreshSeq;
+            const target = cwd || '/';
+            setBrowsedPath(target);
+            setPathInput(target);
+            const ancestors = ancestorPaths(target);
+            setExpanded(prev => {
+                const next = { ...prev };
+                for (const a of ancestors)
+                    next[a] = true;
+                return next;
+            });
+            void Promise.all(ancestors.map(a => loadDirectory(a))).then(() => {
+                scrollRowIntoView(target);
+            });
+            return;
+        }
+        if (prevRefreshSeqRef.current !== treeRefreshSeq) {
+            prevRefreshSeqRef.current = treeRefreshSeq;
+            void refreshVisibleDirsRef.current();
+        }
     }, [connected, cwd, treeRefreshSeq, loadDirectory, scrollRowIntoView]);
-    // Sync left tree selection when AI opens a file preview
+    // Sync left tree selection when AI opens a new file preview
+    const prevPreviewPathRef = React.useRef(activePreview?.path);
     React.useEffect(() => {
-        if (!connected || !activePreview?.path)
+        if (!connected) {
+            prevPreviewPathRef.current = undefined;
             return;
-        const parent = parentDirOf(activePreview.path);
+        }
+        const nextPath = activePreview?.path;
+        if (!nextPath || nextPath === prevPreviewPathRef.current)
+            return;
+        prevPreviewPathRef.current = nextPath;
+        const parent = parentDirOf(nextPath);
         setBrowsedPath(parent);
         setPathInput(parent);
         const ancestors = ancestorPaths(parent);
@@ -866,7 +897,36 @@ function ExplorerPane(props) {
             });
             setMoveTarget(undefined);
             setRenameTarget(undefined);
-            await refreshVisibleDirs(parentDirOf(res.to));
+            const openKeys = Object.keys(expanded).filter(k => expanded[k] && !(k in dirErrors) && k !== res.from && !k.startsWith(`${res.from}/`));
+            let nextBrowsed = browsedPathRef.current;
+            if (nextBrowsed === res.from || nextBrowsed.startsWith(`${res.from}/`)) {
+                nextBrowsed = `${res.to}${nextBrowsed.slice(res.from.length)}`;
+                setBrowsedPath(nextBrowsed);
+                setPathInput(nextBrowsed);
+            }
+            setExpanded((prev) => {
+                const next = {};
+                for (const [k, v] of Object.entries(prev)) {
+                    if (k === res.from || k.startsWith(`${res.from}/`)) {
+                        next[`${res.to}${k.slice(res.from.length)}`] = v;
+                    }
+                    else {
+                        next[k] = v;
+                    }
+                }
+                return next;
+            });
+            setDirMap((prev) => {
+                const next = {};
+                for (const [k, v] of Object.entries(prev)) {
+                    if (k !== res.from && !k.startsWith(`${res.from}/`)) {
+                        next[k] = v;
+                    }
+                }
+                return next;
+            });
+            const targets = Array.from(new Set([nextBrowsed, parentDirOf(res.from), parentDirOf(res.to), ...openKeys]));
+            await Promise.all(targets.map(k => loadDirectory(k)));
             if (res.from !== res.to) {
                 if (transferClearTimerRef.current)
                     clearTimeout(transferClearTimerRef.current);
@@ -885,7 +945,7 @@ function ExplorerPane(props) {
         finally {
             setOpBusy(false);
         }
-    }, [sessionId, refreshVisibleDirs]);
+    }, [sessionId, expanded, dirErrors, loadDirectory]);
     const handleConfirmRename = React.useCallback(async (e) => {
         e.preventDefault();
         if (!renameTarget)
@@ -932,15 +992,42 @@ function ExplorerPane(props) {
     const handleConfirmDelete = React.useCallback(async () => {
         if (!deleteTarget)
             return;
+        const deletedPath = deleteTarget.path;
         setOpBusy(true);
         setOpError(undefined);
         try {
             await sshApi('deletePath', {
                 sessionId,
-                path: deleteTarget.path,
+                path: deletedPath,
             });
             setDeleteTarget(undefined);
-            await refreshVisibleDirs();
+            const openKeys = Object.keys(expanded).filter(k => expanded[k] && !(k in dirErrors) && k !== deletedPath && !k.startsWith(`${deletedPath}/`));
+            let nextBrowsed = browsedPathRef.current;
+            if (nextBrowsed === deletedPath || nextBrowsed.startsWith(`${deletedPath}/`)) {
+                nextBrowsed = parentDirOf(deletedPath);
+                setBrowsedPath(nextBrowsed);
+                setPathInput(nextBrowsed);
+            }
+            setExpanded((prev) => {
+                const next = {};
+                for (const [k, v] of Object.entries(prev)) {
+                    if (k !== deletedPath && !k.startsWith(`${deletedPath}/`)) {
+                        next[k] = v;
+                    }
+                }
+                return next;
+            });
+            setDirMap((prev) => {
+                const next = {};
+                for (const [k, v] of Object.entries(prev)) {
+                    if (k !== deletedPath && !k.startsWith(`${deletedPath}/`)) {
+                        next[k] = v;
+                    }
+                }
+                return next;
+            });
+            const targets = Array.from(new Set([nextBrowsed, parentDirOf(deletedPath), ...openKeys]));
+            await Promise.all(targets.map(k => loadDirectory(k)));
         }
         catch (err) {
             setOpError(friendlyActionError(err));
@@ -948,7 +1035,7 @@ function ExplorerPane(props) {
         finally {
             setOpBusy(false);
         }
-    }, [deleteTarget, sessionId, refreshVisibleDirs]);
+    }, [deleteTarget, sessionId, expanded, dirErrors, loadDirectory]);
     // Left column: folders-only tree
     const renderFolderNodes = (dirPath, depth) => {
         if (dirErrors[dirPath]) {
@@ -1658,12 +1745,68 @@ function saveTheme(themeId) {
     }
 }
 
+async function copyTextToClipboard(text) {
+    if (!text)
+        return false;
+    try {
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(text);
+            return true;
+        }
+    }
+    catch {
+        // Fallback to execCommand below
+    }
+    try {
+        if (typeof document === 'undefined')
+            return false;
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        ta.style.top = '-9999px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+    }
+    catch {
+        return false;
+    }
+}
+async function readClipboardText() {
+    try {
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+            return await navigator.clipboard.readText();
+        }
+    }
+    catch {
+        // Clipboard read blocked by browser permissions
+    }
+    return undefined;
+}
 function TerminalPane(props) {
     const { heightPct, expandedFull, themeId, aiRunningCommand, connected, onMountHandle, onUserInput, onResize } = props;
     const hostRef = React.useRef(null);
     const termRef = React.useRef(null);
     const fitRef = React.useRef(null);
     const [elapsedMs, setElapsedMs] = React.useState(0);
+    const [clipNotice, setClipNotice] = React.useState();
+    const clipNoticeTimerRef = React.useRef(null);
+    const [ctxMenu, setCtxMenu] = React.useState();
+    const showClipNotice = React.useCallback((msg) => {
+        setClipNotice(msg);
+        if (clipNoticeTimerRef.current !== null)
+            window.clearTimeout(clipNoticeTimerRef.current);
+        clipNoticeTimerRef.current = window.setTimeout(() => {
+            setClipNotice(undefined);
+            clipNoticeTimerRef.current = null;
+        }, 1500);
+    }, []);
     // Auto-follow (stick to bottom). Only genuine user scroll gestures turn it off;
     // resizing, refitting, writing a fresh buffer, or pressing 到底部 turn it back on.
     const autoFollowRef = React.useRef(true);
@@ -1701,6 +1844,31 @@ function TerminalPane(props) {
     onUserInputRef.current = onUserInput;
     const onResizeRef = React.useRef(onResize);
     onResizeRef.current = onResize;
+    const showClipNoticeRef = React.useRef(showClipNotice);
+    showClipNoticeRef.current = showClipNotice;
+    React.useEffect(() => {
+        return () => {
+            if (clipNoticeTimerRef.current !== null) {
+                window.clearTimeout(clipNoticeTimerRef.current);
+                clipNoticeTimerRef.current = null;
+            }
+        };
+    }, []);
+    React.useEffect(() => {
+        if (!ctxMenu)
+            return;
+        const close = () => setCtxMenu(undefined);
+        const onKey = (e) => {
+            if (e.key === 'Escape')
+                setCtxMenu(undefined);
+        };
+        window.addEventListener('mousedown', close);
+        window.addEventListener('keydown', onKey);
+        return () => {
+            window.removeEventListener('mousedown', close);
+            window.removeEventListener('keydown', onKey);
+        };
+    }, [ctxMenu]);
     React.useEffect(() => {
         if (!aiRunningCommand) {
             setElapsedMs(0);
@@ -1768,6 +1936,95 @@ function TerminalPane(props) {
         fitRef.current = fit;
         const dataSub = term.onData((data) => {
             onUserInputRef.current(data);
+        });
+        // --- Clipboard shortcuts (Ctrl+C copy when selected / Ctrl+V & Ctrl+Shift+V paste) ---
+        let lastNativePasteAt = 0;
+        let lastCopyInterceptAt = 0;
+        let pasteFallbackTimer = null;
+        const onNativePaste = () => {
+            lastNativePasteAt = Date.now();
+        };
+        el.addEventListener('paste', onNativePaste, true);
+        const performCopySelection = () => {
+            const selected = term.getSelection();
+            if (!selected)
+                return;
+            void copyTextToClipboard(selected).then((ok) => {
+                if (ok) {
+                    term.clearSelection();
+                    showClipNoticeRef.current('已复制到剪贴板');
+                }
+                else {
+                    showClipNoticeRef.current('复制失败，请检查剪贴板权限');
+                }
+            });
+        };
+        const triggerPasteWithFallback = () => {
+            const triggeredAt = Date.now();
+            if (pasteFallbackTimer !== null) {
+                window.clearTimeout(pasteFallbackTimer);
+            }
+            // Allow browser native `paste` event (triggered by un-prevented Ctrl+V) to run first;
+            // only fall back to navigator.clipboard.readText() when the host intercepts native paste.
+            pasteFallbackTimer = window.setTimeout(() => {
+                pasteFallbackTimer = null;
+                if (lastNativePasteAt >= triggeredAt)
+                    return;
+                void readClipboardText().then((text) => {
+                    if (text) {
+                        term.paste(text);
+                    }
+                    else if (text === undefined) {
+                        showClipNoticeRef.current('剪贴板读取受限，请尝试右键粘贴');
+                    }
+                });
+            }, 35);
+        };
+        term.attachCustomKeyEventHandler((event) => {
+            if (event.isComposing || event.keyCode === 229)
+                return true;
+            const key = event.key.toLowerCase();
+            const isCtrlOnly = event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey;
+            const isCtrlShift = event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey;
+            const isCmdOnly = event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
+            // Ctrl+C / Cmd+C: copy when terminal has selection; otherwise pass ^C to remote shell
+            if ((isCtrlOnly || isCmdOnly) && key === 'c') {
+                if (term.hasSelection()) {
+                    if (event.type === 'keydown') {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        lastCopyInterceptAt = Date.now();
+                        performCopySelection();
+                    }
+                    return false;
+                }
+                if (event.type !== 'keydown' && Date.now() - lastCopyInterceptAt < 500) {
+                    return false;
+                }
+                return true;
+            }
+            // Ctrl+Shift+C / Ctrl+Insert: always copy selection, never send ^C
+            if ((isCtrlShift && key === 'c') || (isCtrlOnly && event.key === 'Insert')) {
+                if (event.type === 'keydown') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    lastCopyInterceptAt = Date.now();
+                    if (term.hasSelection()) {
+                        performCopySelection();
+                    }
+                }
+                return false;
+            }
+            // Ctrl+V / Cmd+V / Ctrl+Shift+V / Shift+Insert: paste instead of sending ^V (\x16)
+            const isShiftInsert = event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && event.key === 'Insert';
+            if (((isCtrlOnly || isCmdOnly || isCtrlShift) && key === 'v') || isShiftInsert) {
+                if (event.type === 'keydown') {
+                    // Intentionally do NOT preventDefault so browser fires native paste on xterm textarea
+                    triggerPasteWithFallback();
+                }
+                return false;
+            }
+            return true;
         });
         // --- Detect deliberate user scrolling (wheel / keys / scrollbar drag) ---
         const recheckAfterUserGesture = () => {
@@ -1855,7 +2112,12 @@ function TerminalPane(props) {
                 window.clearTimeout(programmaticTimerRef.current);
                 programmaticTimerRef.current = null;
             }
+            if (pasteFallbackTimer !== null) {
+                window.clearTimeout(pasteFallbackTimer);
+                pasteFallbackTimer = null;
+            }
             onMountHandle(null);
+            el.removeEventListener('paste', onNativePaste, true);
             el.removeEventListener('wheel', onWheel);
             el.removeEventListener('keydown', onKeyDown, true);
             el.removeEventListener('scroll', onNativeScroll, true);
@@ -1888,7 +2150,7 @@ function TerminalPane(props) {
                     React.createElement("span", { style: { overflow: 'hidden', textOverflow: 'ellipsis' } }, aiRunningCommand.command),
                     React.createElement("span", { style: { opacity: 0.8 } },
                         (elapsedMs / 1000).toFixed(1),
-                        "s"))) : (React.createElement("span", { style: { color: 'var(--sshc-term-bar-fg, #6e7681)', fontSize: 11 } }, connected ? '可随时点击终端接管输入' : '未连接'))),
+                        "s"))) : clipNotice ? (React.createElement("span", { style: { color: 'var(--sshc-hud-fg, #7dd3fc)', fontSize: 11, fontWeight: 500 } }, clipNotice)) : (React.createElement("span", { style: { color: 'var(--sshc-term-bar-fg, #6e7681)', fontSize: 11 } }, connected ? '选中按 Ctrl+C 复制 · Ctrl+V 粘贴 · 无选区按 Ctrl+C 中断' : '未连接'))),
             React.createElement("div", { style: { display: 'flex', alignItems: 'center', gap: 4 } },
                 React.createElement("button", { type: "button", className: "sshc-btn", "data-active": autoFollow ? 'true' : 'false', style: { height: 20, fontSize: 10, padding: '0 6px', opacity: autoFollow ? 1 : 0.7 }, onClick: () => {
                         if (autoFollow) {
@@ -1907,7 +2169,72 @@ function TerminalPane(props) {
                         setAutoFollow(true);
                         scrollToBottomNow();
                     }, title: "\u56DE\u5230\u5E95\u90E8\u5E76\u6062\u590D\u81EA\u52A8\u8DDF\u968F" }, "\u5230\u5E95\u90E8"))),
-        React.createElement("div", { className: "sshc-xterm-host", ref: hostRef, onClick: () => termRef.current?.focus() })));
+        React.createElement("div", { className: "sshc-xterm-host", ref: hostRef, onClick: () => termRef.current?.focus(), onContextMenu: (e) => {
+                if (e.shiftKey)
+                    return;
+                e.preventDefault();
+                e.stopPropagation();
+                const maxW = typeof window !== 'undefined' ? window.innerWidth : 1200;
+                const maxH = typeof window !== 'undefined' ? window.innerHeight : 800;
+                setCtxMenu({
+                    x: Math.max(8, Math.min(e.clientX, maxW - 165)),
+                    y: Math.max(8, Math.min(e.clientY, maxH - 160)),
+                    hasSelection: !!termRef.current?.hasSelection(),
+                });
+            } }),
+        ctxMenu ? (React.createElement("div", { className: "sshc-ctx-menu", style: { left: ctxMenu.x, top: ctxMenu.y }, onMouseDown: (e) => e.stopPropagation() },
+            React.createElement("button", { type: "button", className: "sshc-ctx-item", disabled: !ctxMenu.hasSelection, onClick: () => {
+                    const term = termRef.current;
+                    setCtxMenu(undefined);
+                    if (!term)
+                        return;
+                    const selected = term.getSelection();
+                    if (selected) {
+                        void copyTextToClipboard(selected).then((ok) => {
+                            if (ok) {
+                                term.clearSelection();
+                                showClipNotice('已复制到剪贴板');
+                            }
+                            term.focus();
+                        });
+                    }
+                    else {
+                        term.focus();
+                    }
+                } },
+                React.createElement("span", null, "\u590D\u5236 (Ctrl+C)")),
+            React.createElement("button", { type: "button", className: "sshc-ctx-item", disabled: !connected, onClick: () => {
+                    const term = termRef.current;
+                    setCtxMenu(undefined);
+                    if (!term)
+                        return;
+                    void readClipboardText().then((text) => {
+                        if (text) {
+                            term.paste(text);
+                        }
+                        else if (text === undefined) {
+                            showClipNotice('浏览器限制读取剪贴板，请使用 Ctrl+V 粘贴');
+                        }
+                        term.focus();
+                    });
+                } },
+                React.createElement("span", null, "\u7C98\u8D34 (Ctrl+V)")),
+            React.createElement("div", { className: "sshc-ctx-sep" }),
+            React.createElement("button", { type: "button", className: "sshc-ctx-item", onClick: () => {
+                    const term = termRef.current;
+                    setCtxMenu(undefined);
+                    term?.selectAll();
+                    term?.focus();
+                } },
+                React.createElement("span", null, "\u5168\u9009")),
+            React.createElement("button", { type: "button", className: "sshc-ctx-item", onClick: () => {
+                    const term = termRef.current;
+                    setCtxMenu(undefined);
+                    term?.clear();
+                    setAutoFollow(true);
+                    term?.focus();
+                } },
+                React.createElement("span", null, "\u6E05\u5C4F")))) : null));
 }
 
 const MAX_CLIENT_CMD_HISTORY = 100;
@@ -2002,6 +2329,8 @@ function CockpitBody(props) {
     const lastSampleAtRef = React.useRef(0);
     const prevStatusRef = React.useRef('disconnected');
     const lastReplaySeqRef = React.useRef(undefined);
+    const seenRemotePreviewKeyRef = React.useRef(undefined);
+    const dismissedPreviewKeyRef = React.useRef(undefined);
     const recordSample = React.useCallback((snap) => {
         const m = snap.metrics;
         if (!m || m.sampledAt === lastSampleAtRef.current)
@@ -2024,7 +2353,18 @@ function CockpitBody(props) {
     const applyIncomingSnapshot = React.useCallback((snap) => {
         const prevStatus = prevStatusRef.current;
         prevStatusRef.current = snap.status;
-        setSnapshot(snap);
+        const remotePreview = snap.activePreview;
+        const remoteKey = remotePreview ? `${remotePreview.path}:${remotePreview.updatedAt}` : undefined;
+        const isNewRemotePreview = Boolean(remotePreview &&
+            remoteKey !== seenRemotePreviewKeyRef.current &&
+            remoteKey !== dismissedPreviewKeyRef.current);
+        if (remoteKey) {
+            seenRemotePreviewKeyRef.current = remoteKey;
+        }
+        setSnapshot((prev) => ({
+            ...snap,
+            activePreview: isNewRemotePreview ? remotePreview : prev.activePreview,
+        }));
         recordSample(snap);
         // Only auto-close the connect form on an actual transition into 'connected',
         // not on periodic 4s telemetry updates while the user is filling out "切换主机".
@@ -2069,6 +2409,8 @@ function CockpitBody(props) {
     React.useEffect(() => {
         lastReplaySeqRef.current = undefined;
         pendingBufferRef.current = undefined;
+        seenRemotePreviewKeyRef.current = undefined;
+        dismissedPreviewKeyRef.current = undefined;
         const client = new SessionStreamClient(sessionId, connection, {
             onSnapshot(snap, terminalBuffer) {
                 applyIncomingSnapshot(snap);
@@ -2103,6 +2445,8 @@ function CockpitBody(props) {
     const handleConnect = React.useCallback(async (params) => {
         setHistory([]);
         lastSampleAtRef.current = 0;
+        seenRemotePreviewKeyRef.current = undefined;
+        dismissedPreviewKeyRef.current = undefined;
         const res = await sshApi('connect', {
             sessionId,
             ...params,
@@ -2116,6 +2460,8 @@ function CockpitBody(props) {
         try {
             const res = await sshApi('disconnect', { sessionId });
             prevStatusRef.current = res.snapshot.status;
+            seenRemotePreviewKeyRef.current = undefined;
+            dismissedPreviewKeyRef.current = undefined;
             setSnapshot(res.snapshot);
             setHistory([]);
             lastSampleAtRef.current = 0;
@@ -2128,8 +2474,7 @@ function CockpitBody(props) {
         setRefreshingMetrics(true);
         try {
             const res = await sshApi('refreshTelemetry', { sessionId });
-            setSnapshot(res.snapshot);
-            recordSample(res.snapshot);
+            applyIncomingSnapshot(res.snapshot);
         }
         catch {
             // ignore transient error
@@ -2137,7 +2482,7 @@ function CockpitBody(props) {
         finally {
             setRefreshingMetrics(false);
         }
-    }, [sessionId, recordSample]);
+    }, [sessionId, applyIncomingSnapshot]);
     const handleOpenInFiles = React.useCallback((targetPath) => {
         setBottomTab('files');
         setBottomCollapsed(false);
@@ -2153,19 +2498,23 @@ function CockpitBody(props) {
         setSnapshot(prev => ({ ...prev, activePreview: preview }));
     }, []);
     const handleClosePreview = React.useCallback(() => {
+        if (seenRemotePreviewKeyRef.current) {
+            dismissedPreviewKeyRef.current = seenRemotePreviewKeyRef.current;
+        }
         setSnapshot(prev => ({ ...prev, activePreview: undefined }));
-    }, []);
+        void sshApi('clearPreview', { sessionId }).catch(() => undefined);
+    }, [sessionId]);
     const handleClearCommands = React.useCallback(async () => {
         setPersistedCommands([]);
         saveLocalCmdHistory(sessionId, []);
         try {
             const res = await sshApi('clearCommands', { sessionId });
-            setSnapshot(res.snapshot);
+            applyIncomingSnapshot(res.snapshot);
         }
         catch {
             // ignore if older host doesn't expose clearCommands
         }
-    }, [sessionId]);
+    }, [sessionId, applyIncomingSnapshot]);
     // Vertical splitter drag
     React.useEffect(() => {
         if (!dragging)
@@ -2278,7 +2627,9 @@ function CockpitBody(props) {
                                 " \u2191",
                                 formatMiniRate(snapshot.metrics.netTxKbps)))) : null,
                         React.createElement("button", { type: "button", className: "sshc-btn", style: { height: 24, fontSize: 11.5, padding: '0 8px' }, onClick: () => setBottomCollapsed(v => !v), title: bottomCollapsed ? '展开底部面板' : '收起底部面板，给终端留出更大空间' }, bottomCollapsed ? '▴ 展开' : '▾ 收起'))),
-                !bottomCollapsed ? (bottomTab === 'files' ? (React.createElement(ExplorerPane, { sessionId: sessionId, connected: isConnected, cwd: snapshot.cwd, treeRefreshSeq: snapshot.treeRefreshSeq, activePreview: snapshot.activePreview, jumpRequest: jumpRequest, onOpenPreview: handleOpenPreview, onClosePreview: handleClosePreview })) : bottomTab === 'monitor' ? (React.createElement(MonitorPane, { metrics: snapshot.metrics, rttMs: snapshot.rttMs, osInfo: snapshot.osInfo, history: history, onRefresh: () => void handleRefreshTelemetry(), refreshing: refreshingMetrics, onOpenInFiles: handleOpenInFiles })) : (React.createElement("div", { className: "sshc-cmd-list" },
+                React.createElement("div", { style: { display: !bottomCollapsed && bottomTab === 'files' ? 'flex' : 'none', flex: 1, minHeight: 0, flexDirection: 'column' } },
+                    React.createElement(ExplorerPane, { sessionId: sessionId, connected: isConnected, cwd: snapshot.cwd, treeRefreshSeq: snapshot.treeRefreshSeq, activePreview: snapshot.activePreview, jumpRequest: jumpRequest, onOpenPreview: handleOpenPreview, onClosePreview: handleClosePreview })),
+                !bottomCollapsed && bottomTab === 'monitor' ? (React.createElement(MonitorPane, { metrics: snapshot.metrics, rttMs: snapshot.rttMs, osInfo: snapshot.osInfo, history: history, onRefresh: () => void handleRefreshTelemetry(), refreshing: refreshingMetrics, onOpenInFiles: handleOpenInFiles })) : !bottomCollapsed && bottomTab === 'commands' ? (React.createElement("div", { className: "sshc-cmd-list" },
                     React.createElement("div", { className: "sshc-mon-top", style: { marginBottom: 2 } },
                         React.createElement("span", { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary, #64748b)' } },
                             "\u5171 ",
@@ -2303,7 +2654,7 @@ function CockpitBody(props) {
                                 cmd.durationMs !== undefined ? `${(cmd.durationMs / 1000).toFixed(2)}s · ` : '',
                                 new Date(cmd.startedAt).toLocaleTimeString())),
                         React.createElement("div", { className: "sshc-cmd-code" }, cmd.command),
-                        cmd.description ? (React.createElement("div", { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary, #64748b)' } }, cmd.description)) : null))))))) : null))) : null));
+                        cmd.description ? (React.createElement("div", { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary, #64748b)' } }, cmd.description)) : null)))))) : null))) : null));
 }
 
 var xtermCss = "/**\n * Copyright (c) 2014 The xterm.js authors. All rights reserved.\n * Copyright (c) 2012-2013, Christopher Jeffrey (MIT License)\n * https://github.com/chjj/term.js\n * @license MIT\n *\n * Permission is hereby granted, free of charge, to any person obtaining a copy\n * of this software and associated documentation files (the \"Software\"), to deal\n * in the Software without restriction, including without limitation the rights\n * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n * copies of the Software, and to permit persons to whom the Software is\n * furnished to do so, subject to the following conditions:\n *\n * The above copyright notice and this permission notice shall be included in\n * all copies or substantial portions of the Software.\n *\n * THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN\n * THE SOFTWARE.\n *\n * Originally forked from (with the author's permission):\n *   Fabrice Bellard's javascript vt100 for jslinux:\n *   http://bellard.org/jslinux/\n *   Copyright (c) 2011 Fabrice Bellard\n *   The original design remains. The terminal itself\n *   has been extended to include xterm CSI codes, among\n *   other features.\n */\n\n/**\n *  Default styles for xterm.js\n */\n\n.xterm {\n    cursor: text;\n    position: relative;\n    user-select: none;\n    -ms-user-select: none;\n    -webkit-user-select: none;\n}\n\n.xterm.focus,\n.xterm:focus {\n    outline: none;\n}\n\n.xterm .xterm-helpers {\n    position: absolute;\n    top: 0;\n    /**\n     * The z-index of the helpers must be higher than the canvases in order for\n     * IMEs to appear on top.\n     */\n    z-index: 5;\n}\n\n.xterm .xterm-helper-textarea {\n    padding: 0;\n    border: 0;\n    margin: 0;\n    /* Move textarea out of the screen to the far left, so that the cursor is not visible */\n    position: absolute;\n    opacity: 0;\n    left: -9999em;\n    top: 0;\n    width: 0;\n    height: 0;\n    z-index: -5;\n    /** Prevent wrapping so the IME appears against the textarea at the correct position */\n    white-space: nowrap;\n    overflow: hidden;\n    resize: none;\n}\n\n.xterm .composition-view {\n    /* TODO: Composition position got messed up somewhere */\n    background: #000;\n    color: #FFF;\n    display: none;\n    position: absolute;\n    white-space: nowrap;\n    z-index: 1;\n}\n\n.xterm .composition-view.active {\n    display: block;\n}\n\n.xterm .xterm-viewport {\n    /* On OS X this is required in order for the scroll bar to appear fully opaque */\n    background-color: #000;\n    overflow-y: scroll;\n    cursor: default;\n    position: absolute;\n    right: 0;\n    left: 0;\n    top: 0;\n    bottom: 0;\n}\n\n.xterm .xterm-screen {\n    position: relative;\n}\n\n.xterm .xterm-screen canvas {\n    position: absolute;\n    left: 0;\n    top: 0;\n}\n\n.xterm .xterm-scroll-area {\n    visibility: hidden;\n}\n\n.xterm-char-measure-element {\n    display: inline-block;\n    visibility: hidden;\n    position: absolute;\n    top: 0;\n    left: -9999em;\n    line-height: normal;\n}\n\n.xterm.enable-mouse-events {\n    /* When mouse events are enabled (eg. tmux), revert to the standard pointer cursor */\n    cursor: default;\n}\n\n.xterm.xterm-cursor-pointer,\n.xterm .xterm-cursor-pointer {\n    cursor: pointer;\n}\n\n.xterm.column-select.focus {\n    /* Column selection mode */\n    cursor: crosshair;\n}\n\n.xterm .xterm-accessibility:not(.debug),\n.xterm .xterm-message {\n    position: absolute;\n    left: 0;\n    top: 0;\n    bottom: 0;\n    right: 0;\n    z-index: 10;\n    color: transparent;\n    pointer-events: none;\n}\n\n.xterm .xterm-accessibility-tree:not(.debug) *::selection {\n  color: transparent;\n}\n\n.xterm .xterm-accessibility-tree {\n  user-select: text;\n  white-space: pre;\n}\n\n.xterm .live-region {\n    position: absolute;\n    left: -9999px;\n    width: 1px;\n    height: 1px;\n    overflow: hidden;\n}\n\n.xterm-dim {\n    /* Dim should not apply to background, so the opacity of the foreground color is applied\n     * explicitly in the generated class and reset to 1 here */\n    opacity: 1 !important;\n}\n\n.xterm-underline-1 { text-decoration: underline; }\n.xterm-underline-2 { text-decoration: double underline; }\n.xterm-underline-3 { text-decoration: wavy underline; }\n.xterm-underline-4 { text-decoration: dotted underline; }\n.xterm-underline-5 { text-decoration: dashed underline; }\n\n.xterm-overline {\n    text-decoration: overline;\n}\n\n.xterm-overline.xterm-underline-1 { text-decoration: overline underline; }\n.xterm-overline.xterm-underline-2 { text-decoration: overline double underline; }\n.xterm-overline.xterm-underline-3 { text-decoration: overline wavy underline; }\n.xterm-overline.xterm-underline-4 { text-decoration: overline dotted underline; }\n.xterm-overline.xterm-underline-5 { text-decoration: overline dashed underline; }\n\n.xterm-strikethrough {\n    text-decoration: line-through;\n}\n\n.xterm-screen .xterm-decoration-container .xterm-decoration {\n\tz-index: 6;\n\tposition: absolute;\n}\n\n.xterm-screen .xterm-decoration-container .xterm-decoration.xterm-decoration-top-layer {\n\tz-index: 7;\n}\n\n.xterm-decoration-overview-ruler {\n    z-index: 8;\n    position: absolute;\n    top: 0;\n    right: 0;\n    pointer-events: none;\n}\n\n.xterm-decoration-top {\n    z-index: 2;\n    position: relative;\n}\n";
@@ -3665,8 +4016,13 @@ const COCKPIT_CSS = `
   cursor: pointer;
 }
 
-.sshc-ctx-item:hover {
+.sshc-ctx-item:hover:not(:disabled) {
   background: var(--dsw-alias-bg-layer-2, rgba(128,128,128,0.14));
+}
+
+.sshc-ctx-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .sshc-ctx-item[data-danger="true"] {

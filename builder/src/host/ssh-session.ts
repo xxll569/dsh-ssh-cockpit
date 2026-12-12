@@ -208,6 +208,14 @@ export class SshSessionController {
     return this.getSnapshot()
   }
 
+  clearPreview(): SshSessionSnapshot {
+    if (this.activePreview !== undefined) {
+      this.activePreview = undefined
+      this.emitState()
+    }
+    return this.getSnapshot()
+  }
+
   subscribe(listener: SessionListener): () => void {
     this.listeners.add(listener)
     return () => {
